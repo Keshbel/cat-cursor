@@ -27,6 +27,8 @@ static class Program
         {
             if (After("--sheet") is string sheet) { Still.Sheet(sheet); Toys.Sheet(Path.ChangeExtension(sheet, null) + "-toys.png"); return 0; }
             if (After("--icon") is string icon) { Still.Ico(Style.Builtins[0], icon); return 0; }
+            if (After("--gametest") is string report) { GameModeTest.Run(report); return 0; }
+            if (After("--herotest") is string heroes) { HeroTest.Run(heroes); return 0; }
             if (After("--logictest") is string log) return SelfTest.Logic(log) ? 0 : 1;
             if (After("--screentest") is string shots) return SelfTest.Screen(shots) ? 0 : 1;
             if (After("--studiotest") is string win) return SelfTest.StudioTest(win) ? 0 : 1;
@@ -110,12 +112,14 @@ sealed class Tray : NativeWindow, IDisposable
         foreach (var s in model.All) { string id = s.id; styles.DropDownItems.Add(new ToolStripMenuItem(s.Title.Replace("&", "&&"), Studio.ThumbPicture(s, 56), (o, e) => model.Select(id)) { Checked = id == model.Current.id }); }
         l.Add(styles);
         Add(Lang.L(overlay.HasYarn ? "menu.yarnAway" : "menu.yarnThrow"), overlay.ToggleYarn, ok: model.set.enabled);
-        Add(Lang.L("menu.sounds"), () => { model.set.sounds = !model.set.sounds; model.SaveSoon(); model.Sound(Act.meow); }, model.set.sounds); l.Add(new ToolStripSeparator());
+        Add(Lang.L("menu.sounds"), () => model.EnableSounds(!model.set.sounds), model.set.sounds); l.Add(new ToolStripSeparator());
+        Add(Lang.L("mix.open"), () => { OpenStudio(); studio.ShowMixer(); });
         Add(Lang.L("menu.customize"), OpenStudio); Add(Lang.L("menu.quit"), app.Shutdown);
     }
     public void OpenStudio()
     {
         if (studio == null) { studio = new Studio(model); studio.Closed += (o, e) => studio = null; System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(studio); }
+        else studio.OpenTab(5);
         if (studio.WindowState == System.Windows.WindowState.Minimized) studio.WindowState = System.Windows.WindowState.Normal;
         studio.Show(); studio.Activate();
     }
