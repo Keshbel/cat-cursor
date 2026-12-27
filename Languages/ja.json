@@ -120,7 +120,7 @@
     "mix.purr": "ゴロゴロ",
     "mix.fall": "転倒",
     "mix.hint": "各音量は全体の音量に対する割合です。",
-    "cursor.game": "ゲーム中は一時停止",
+    "cursor.game": "ゲームとUnity Editorで一時停止",
     "cursor.discreet": "矢印表示中は静止時に薄くする",
     "cursor.typing": "入力中はどいてもらう",
     "cursor.naps": "離れている間は昼寝",

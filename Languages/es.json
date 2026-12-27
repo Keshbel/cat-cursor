@@ -120,7 +120,7 @@
     "mix.purr": "Ronroneo",
     "mix.fall": "Caída",
     "mix.hint": "Cada nivel es un porcentaje del volumen general.",
-    "cursor.game": "Pausar en juegos",
+    "cursor.game": "Pausar en juegos y Unity Editor",
     "cursor.discreet": "Con la flecha, atenuarse en reposo",
     "cursor.typing": "Apartarse mientras escribo",
     "cursor.naps": "Dormir cuando no estoy",

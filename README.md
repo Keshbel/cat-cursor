@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md) · [Original project](https://github.com/brocketdesign/cat-cursor) · [Original downloads](https://github.com/brocketdesign/cat-cursor/releases)
 
-A small animated companion follows your pointer. The Windows work in this fork explores how to keep it playful during everyday use and out of the way during games.
+A small animated companion follows your pointer and taps where you click. On Windows it can automatically hide in games and while you work in Unity Editor.
 
 ![Six Windows heroes showing lightning, fire, ice, earthquakes, shadows and stardust](docs/windows-heroes.gif)
 
@@ -11,11 +11,11 @@ _Movement trails and click effects rendered by the Windows app. Choose one hero 
 **Project credits**
 [Didier B. (@brocketdesign)](https://github.com/brocketdesign) created [Cat Cursor](https://github.com/brocketdesign/cat-cursor), including the original Windows app and the macOS superheroes. The original project credits [bitan paul (@bitan_builds)](https://x.com/bitan_builds/status/2136065279038029899) for the concept. [@Keshbel](https://github.com/Keshbel) maintains this independent Windows fork.
 
-## [Download for Windows 10 and 11](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.1/Cat-Cursor-Windows.zip)
+## [Download for Windows 10 and 11](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.2/Cat-Cursor-Windows.zip)
 
 Extract the ZIP and run `Cat Cursor.exe`. This is an unsigned portable build. If another copy is running, quit it from the tray first.
 
-Click the tray icon for controls. For a quieter desktop, try 30% size, keep the pointer visible and turn on game pause. Use the mixer to soften individual sounds.
+Click the tray icon and enable **Pause in games and Unity Editor**. If game pause was already on, it now covers the editor automatically.
 
 ![Cursor size, opacity, volume and game pause settings](docs/windows-cursor-en.png)
 
@@ -27,14 +27,14 @@ Click the tray icon for controls. For a quieter desktop, try 30% size, keep the 
 | Pointer | Keep the arrow visible, fade the companion at rest and align paw strikes with the actual click, even after a fast move. |
 | Controls | The cursor panel opens first. Size ranges from 24% to 150% and opacity from 30% to 100%, with visible percentages. |
 | Audio | A tray shortcut opens the mixer. Adjust six effects and six animal voices independently. At 10% master volume, a 50% channel plays at 5%. |
-| Games | Pause the overlay, reactions and sounds when a game takes focus. Switch away to resume. The setting is optional. |
+| Games and Unity Editor | The companion hides and effects and sounds pause while a game or the editor has focus. Switch back to the desktop to resume. Unity Hub does not trigger a pause. |
 | Language | Russian covers the tray, settings, character names and mixer. |
 
 ![Individual volume sliders for clicks, scrolling, purring and falls](docs/windows-mixer-en.png)
 
 ## Verification
 
-A clean Windows Release build passed 104 logic checks and 32 game-mode checks. The rendering test exercised all six heroes and verified that all twelve mixer levels survived a settings reload. All six language files passed validation.
+A clean Windows Release build passed 104 logic checks and 36 game and editor pause checks. The rendering test exercised all six heroes and verified that all twelve mixer levels survived a settings reload. All six language files passed validation.
 
 Game detection uses foreground-window information. Tests used controlled windows and simulated game identities. Some windowed games may be missed, and a fullscreen app may trigger a pause. Windows particle glows can differ from the macOS rendering.
 ## Build from source

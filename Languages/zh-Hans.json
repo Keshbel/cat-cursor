@@ -120,7 +120,7 @@
     "mix.purr": "呼噜声",
     "mix.fall": "摔倒",
     "mix.hint": "各项音量为总音量的百分比。",
-    "cursor.game": "游戏时暂停",
+    "cursor.game": "在游戏和 Unity 编辑器中暂停",
     "cursor.discreet": "显示箭头时静止淡出",
     "cursor.typing": "打字时让到一边",
     "cursor.naps": "离开时打盹",

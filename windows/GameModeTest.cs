@@ -27,7 +27,7 @@ static class GameModeTest
             Check("windowed " + Path.GetFileName(path), rules.Classify(path,"") == true);
         Check("standalone Unity", rules.Classify("Player.exe","UnityWndClass") == true);
         Check("standalone Unreal", rules.Classify("Player.exe","UnrealWindow") == true);
-        foreach (string exe in new[] { "Unity.exe", "UnrealEditor.exe", "browser.exe", "LeagueClientUx.exe", "explorer.exe",
+        foreach (string exe in new[] { "Unity Hub.exe", "UnrealEditor.exe", "browser.exe", "LeagueClientUx.exe", "explorer.exe",
             @"D:\steamapps\common\wallpaper_engine\wallpaper64.exe" })
             Check("exclude "+exe, rules.Classify(exe,"") == false);
 
@@ -40,9 +40,11 @@ static class GameModeTest
         Check("monitor client rectangle", GameMode.CoversMonitor(borderless) && !GameMode.CoversMonitor(normal));
         using var small = new Form { StartPosition = FormStartPosition.Manual };
         var windowed = small.Handle;
+        using var editor = new Form { StartPosition = FormStartPosition.Manual };
+        var unity = editor.Handle;
         var active = normal;
         var probe = new GameMode(() => Interlocked.CompareExchange(ref active,IntPtr.Zero,IntPtr.Zero), () => active == exclusive,
-            (window, pid) => window == windowed ? "TFTClient-Win64-Shipping.exe" : "Probe.exe");
+            (window, pid) => window == unity ? @"C:\Unity\Editor\Unity.exe" : window == windowed ? "TFTClient-Win64-Shipping.exe" : "Probe.exe");
         var model = new Model(); model.set.hidePointer = false; model.set.sounds = false;
         model.set.soundVolume = .02; model.set.autoGame = true; model.Select("bouldor"); model.Save();
         Check("quiet volume persists", new Model().set.soundVolume == .02);
@@ -57,9 +59,9 @@ static class GameModeTest
         {
             overlay.Start();
             Check("desktop frames", Wait(() => Volatile.Read(ref frames)>4));
-            foreach (var target in new[]{windowed,borderless,exclusive})
+            foreach (var target in new[]{unity,windowed,borderless,exclusive})
             {
-                string mode = target == windowed ? "windowed" : target == borderless ? "borderless" : "exclusive";
+                string mode = target == unity ? "Unity Editor" : target == windowed ? "windowed" : target == borderless ? "borderless" : "exclusive";
                 Interlocked.Exchange(ref active,target);
                 Check(mode+" hidden", Wait(() => overlay.paused && !IsWindowVisible(overlay.layerHandle)));
                 int before = Volatile.Read(ref frames);

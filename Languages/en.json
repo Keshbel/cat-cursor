@@ -126,7 +126,7 @@
     "mix.purr": "Purring",
     "mix.fall": "Fall",
     "mix.hint": "Each level is a percentage of the master volume.",
-    "cursor.game": "Pause in games",
+    "cursor.game": "Pause in games and Unity Editor",
     "cursor.discreet": "Fade when idle with the arrow visible",
     "cursor.typing": "Step aside while I type",
     "cursor.naps": "Nap when I'm away",

@@ -113,7 +113,7 @@
     "cursor.opacity": "Непрозрачность",
     "cursor.hideArrow": "Скрывать обычную стрелку",
     "cursor.dot": "Показывать точку на месте клика",
-    "cursor.game": "Пауза в играх",
+    "cursor.game": "Пауза в играх и Unity Editor",
     "cursor.discreet": "Тускнеть в покое при видимой стрелке",
     "cursor.typing": "Скрывать при наборе текста",
     "cursor.naps": "Спать, пока меня нет",

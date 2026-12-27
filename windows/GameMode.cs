@@ -64,7 +64,7 @@ sealed class GameMode
         switch (file)
         {
             case "explorer.exe": case "shellexperiencehost.exe": case "startmenuexperiencehost.exe":
-            case "unity.exe": case "unity hub.exe": case "unrealeditor.exe": case "ue4editor.exe":
+            case "unity hub.exe": case "unrealeditor.exe": case "ue4editor.exe":
             case "robloxstudiobeta.exe": case "blender.exe": case "cat cursor.exe":
             case "steam.exe": case "steamwebhelper.exe": case "epicgameslauncher.exe":
             case "leagueclient.exe": case "leagueclientux.exe": case "riotclientux.exe":
@@ -72,7 +72,7 @@ sealed class GameMode
             case "code.exe": case "codex.exe": case "chatgpt.exe": return false;
             case "league of legends.exe": case "tftclient.exe": case "valorant.exe":
             case "cs2.exe": case "dota2.exe": case "robloxplayerbeta.exe": case "osu!.exe":
-            case "minecraft.windows.exe": return true;
+            case "minecraft.windows.exe": case "unity.exe": return true;
         }
         if (window == "Progman" || window == "WorkerW" || window == "Shell_TrayWnd" ||
             path.Contains(@"\wallpaper_engine\") || path.Contains(@"\steamworks shared\") ||

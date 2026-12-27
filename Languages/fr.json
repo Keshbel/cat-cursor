@@ -120,7 +120,7 @@
     "mix.purr": "Ronron",
     "mix.fall": "Chute",
     "mix.hint": "Chaque niveau est un pourcentage du volume général.",
-    "cursor.game": "Pause pendant les jeux",
+    "cursor.game": "Pause dans les jeux et Unity Editor",
     "cursor.discreet": "Avec la flèche, s’estomper au repos",
     "cursor.typing": "S'écarter quand j'écris",
     "cursor.naps": "Faire la sieste en mon absence",
