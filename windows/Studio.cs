@@ -62,6 +62,11 @@ sealed partial class Studio : Window
     static readonly string[,] Names = { { "edit.coat", "coat" }, { "edit.face", "pupilSize" }, { "edit.shape", "ears" }, { "edit.extras", "extras" }, { "edit.sticker", "edge" }, { "tab.cursor", "size" } }; static readonly int[] Tabs = { 0, 1, 2, 3, 4, 5 };
     readonly Dictionary<Act, Button> moves = new Dictionary<Act, Button>();
     readonly Image trails = new Image { Stretch = Stretch.Fill, Width = 436, Height = 400, IsHitTestVisible = false };
+    readonly Button zoom;
+    readonly ScaleTransform previewScale = new ScaleTransform(1, 1, 218, 400 - Rig.OriginY * 436.0 / 240);
+    readonly ScaleTransform floorScale = new ScaleTransform(1, 1, 150, 63);
+    bool actualSize, autoSit;
+    float idleTime;
     WriteableBitmap frame, trailFrame; Surface canvas, trailCanvas; TimeSpan last; string shown = "", listed = "", form = ""; Button globe; readonly DispatcherTimer sign = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.3) }; readonly TextBlock turn; readonly List<Button> pills = new List<Button>(); readonly List<Action> words = new List<Action>();
 
     public Studio(Model m, int firstTab = 5)
@@ -87,12 +92,19 @@ sealed partial class Studio : Window
         var floor = new Ellipse { Width = 300, Height = 126, Fill = new SolidColorBrush(Color.FromArgb(14, 0, 0, 0)) }; Canvas.SetLeft(floor, 68); Canvas.SetTop(floor, 174); view.Children.Add(floor);
         Canvas.SetTop(trails, -57); view.Children.Add(trails);
         stage.Width = 436; stage.Height = 400; Canvas.SetTop(stage, -57); view.Children.Add(stage);
+        stage.RenderTransform = trails.RenderTransform = previewScale;
+        floor.RenderTransform = floorScale;
         double grab = 0; view.MouseLeftButtonDown += (o, e) => { grab = e.GetPosition(view).X; view.CaptureMouse(); }; view.MouseLeftButtonUp += (o, e) => view.ReleaseMouseCapture();
         view.MouseMove += (o, e) => { if (!view.IsMouseCaptured) return; double x = e.GetPosition(view).X; anim.heading = M.wrapAngle(anim.heading + (float)(x - grab) * 0.014f); grab = x; };
         bone = Pill("stage.bones", () => { bones = !bones; Colours(); });
         var corner = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
         turn = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }; words.Add(() => turn.Text = L("stage.turn")); corner.Children.Add(turn); corner.Children.Add(bone);
         var top = new Grid { Height = 326 }; top.Children.Add(view); top.Children.Add(corner);
+        zoom = Pill("", () => SetZoom(!actualSize), false);
+        zoom.HorizontalAlignment = HorizontalAlignment.Left;
+        zoom.VerticalAlignment = VerticalAlignment.Top;
+        top.Children.Add(zoom); top.Children.Add(desktopSample);
+        words.Add(() => SetZoom(actualSize));
         var wrap = new Rows { Margin = new Thickness(0, 12, 0, 0) };
         foreach (Act a in Enum.GetValues(typeof(Act))) { var b = Pill("move." + a, () => { Play(a); model.Sound(a); }); b.Margin = new Thickness(3); moves[a] = b; wrap.Children.Add(b); }
         var left = new StackPanel(); left.Children.Add(top); left.Children.Add(wrap);
@@ -121,7 +133,7 @@ sealed partial class Studio : Window
         Activated += (o,e) => model.mixing = tab == 5 && mixer != 0;
         Deactivated += (o,e) => model.mixing = false;
         model.Changed += Refresh; model.Toggled += Refresh; model.Spoke += Speak; CompositionTarget.Rendering += Tick;
-        Closed += (o, e) => { model.mixing = false; model.Changed -= Refresh; model.Toggled -= Refresh; model.Spoke -= Speak; CompositionTarget.Rendering -= Tick; sign.Stop(); talk.IsOpen = false; canvas?.Dispose(); trailCanvas?.Dispose(); model.Save(); };
+        Closed += (o, e) => { StopSample(); model.mixing = false; model.Changed -= Refresh; model.Toggled -= Refresh; model.Spoke -= Speak; CompositionTarget.Rendering -= Tick; sign.Stop(); talk.IsOpen = false; canvas?.Dispose(); trailCanvas?.Dispose(); model.Save(); };
     }
 
     static string L(string key, params string[] fill) => Lang.L(key, fill);
@@ -185,7 +197,7 @@ sealed partial class Studio : Window
     }
     readonly Powers powers = new Powers();
     Act? previewCue;
-    void Play(Act a) { previewCue = a; act = a; Colours(); if (a == Act.play) anim.toys = Toys.Read(model.set.toy); anim.play(a, true); }
+    void Play(Act a) { autoSit = false; previewCue = a; act = a; Colours(); if (a == Act.play) anim.toys = Toys.Read(model.set.toy); anim.play(a, true); }
     /// The chosen design colours the whole window.
     void Colours()
     {
@@ -194,24 +206,61 @@ sealed partial class Studio : Window
     }
     int mixer;
     public void ShowMixer() => OpenMixer(1);
-    void OpenMixer(int section) { if (mixer==4 && section!=4) Play(Act.idle); if(section!=4) previewHero=null; mixer = section; form = ""; Fill(); panel.ScrollToTop(); }
-    void Tab(int i) { if(mixer==4) Play(Act.idle); previewHero=null; mixer = 0; tab = i; form = ""; Fill(); panel.ScrollToTop(); }
+    void OpenMixer(int section) { if (section != mixer) StopSample(); if (mixer==4 && section!=4) Play(Act.idle); if(section!=4) previewHero=null; mixer = section; form = ""; Fill(); panel.ScrollToTop(); }
+    void Tab(int i) { StopSample(); if(mixer==4) Play(Act.idle); previewHero=null; mixer = 0; tab = i; form = ""; Fill(); panel.ScrollToTop(); }
+
+    void SetZoom(bool actual)
+    {
+        actualSize = actual;
+        zoom.Content = actual ? T("Увеличить", "Enlarge") : T("Размер 1:1", "Actual size");
+        zoom.Background = Card; zoom.Foreground = Dark;
+    }
+
+    void PreviewBehaviour(Style actor, float dt)
+    {
+        var c = model.set;
+        bool cursor = tab == 5;
+        double scale = actualSize && cursor ? c.size / 100 * 240 / 436 : 1;
+        if (previewScale.ScaleX != scale)
+            previewScale.ScaleX = previewScale.ScaleY = floorScale.ScaleX = floorScale.ScaleY = scale;
+        stage.Opacity = cursor ? c.opacity : 1;
+        trails.Opacity = stage.Opacity * c.effectOpacity;
+
+        bool behaviour = cursor && (mixer == 3 || mixer == 7);
+        bool observe = behaviour && c.observer;
+        if (observe && act == Act.idle) { Play(Act.sit); autoSit = true; }
+        else if (!observe && autoSit) Play(Act.idle);
+        idleTime = behaviour && (act == Act.idle || act == Act.sit) ? idleTime + dt : 0;
+        anim.idleLife.Mood(behaviour ? c.personality : 0, behaviour && c.circadian ? DateTime.Now.Hour : -1,
+            c.naps, idleTime, idleTime, 0);
+        var p = observe && IsActive ? Mouse.GetPosition(stage) : new Point(218, 160);
+        var pointer = new P2(p.X * 240 / 436 - Rig.OriginX, (400 - p.Y) * 220 / 400 - Rig.OriginY);
+        IdleShowcase.Update(anim, actor, pointer, default, 1, observe, behaviour && c.desktopLife, dt);
+    }
 
     void Tick(object o, EventArgs e)
     {
-        if (Sounds.Paused) return;
-        var now = ((RenderingEventArgs)e).RenderingTime; if ((model.set.fps > 0 && last != TimeSpan.Zero && (now-last).TotalSeconds < .97/model.set.fps) || now == last || WindowState == WindowState.Minimized) return;
+        if (Sounds.Paused || !IsVisible || WindowState == WindowState.Minimized) return;
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        int fps = IsActive ? RuntimeStats.Cap(model.set.fps, RuntimeStats.BatterySaver(model.set)) : 12;
+        if (sampleLife != null && IsActive) fps=24;
+        if ((fps > 0 && last != TimeSpan.Zero && (now-last).TotalSeconds < .97/fps) || now == last) return;
         float dt = last == TimeSpan.Zero ? 1 / 60f : M.clamp((float)(now - last).TotalSeconds, 0.001f, 0.05f); last = now;
+        var actor = mixer == 4 && previewHero != null ? previewHero : model.Current;
+        if (sampleLife != null)
+        {
+            desktopSample.Source = sampleLife.Draw(model.set,actor,dt);
+            return;
+        }
+        PreviewBehaviour(actor, dt);
         anim.gait = act == Act.run ? 2.7f : 1.5f; anim.step(dt);
         if (act.Duration() != null && anim.finished) Play(Act.idle);
         double z = 436 / 240.0 * VisualTreeHelper.GetDpi(this).DpiScaleX; int w = (int)(240 * z), h = (int)(220 * z);
         if (canvas == null || canvas.w != w) { canvas?.Dispose(); canvas = new Surface(w, h); frame = new WriteableBitmap(w, h, 96, 96, PixelFormats.Pbgra32, null); stage.Source = frame; }
-        var actor = mixer == 4 && previewHero != null ? previewHero : model.Current;
         Still.Live(canvas, anim, actor, (float)z, 0, 0, bones);
         double heading = anim.heading, speed = anim.act == Act.run ? 420 : 0;
         var feet = new P2(Rig.OriginX, Rig.OriginY);
         var drift = new P2(-Math.Cos(heading) * speed, -Math.Sin(heading) * speed * 0.42);
-        trails.Opacity = model.set.effectOpacity;
         powers.Step(dt, actor, feet, 1, anim.act, previewCue, PowerLayer.Paw(feet, heading, 1), drift,options:model.set);
         previewCue = null;
         if (!powers.Empty)
@@ -287,6 +336,8 @@ sealed partial class Studio : Window
         bool pic = s.animal == Animal.picture; int open = pic && tab > 0 && tab < 4 ? 0 : tab; card.Background = Toy.B(Toy.Card(model));
         for (int i = 0; i < tabs.Length; i++) { var b = (Border)tabs[i].Content; b.Background = Toy.B(i == open ? Toy.Accent(model) : Toy.Card(model)); b.Child.InvalidateVisual(); tabs[i].Visibility = pic && i > 0 && i < 4 ? Visibility.Collapsed : Visibility.Visible; AutomationProperties.SetName(tabs[i], L(Names[i, 0])); AutomationProperties.SetItemStatus(tabs[i], i == open ? L("state.on") : ""); }
         model.mixing = open == 5 && mixer != 0 && IsActive;
+        zoom.Visibility = open == 5 ? Visibility.Visible : Visibility.Collapsed;
+        zoom.Background = Card;
         string need = open == 5 ? $"cursor {model.set.look} {mixer} {model.set.sounds} {model.set.profile}" : $"{open} {model.set.look} {s.animal} {s.pattern == Pattern.solid} {s.accessory == Accessory.none} {s.hero == Power.none}";
         if (need != form)
         {
@@ -405,18 +456,42 @@ sealed partial class Studio : Window
                 string name = L("power." + power);
                 var tile = new StackPanel();
                 tile.Children.Add(new TextBlock { Text = signs[(int)power], FontFamily = new FontFamily("Segoe UI Symbol"), TextAlignment = TextAlignment.Center, FontSize = 25 });
-                tile.Children.Add(new TextBlock { Text = name, FontSize = 10.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
+                tile.Children.Add(new Viewbox { Height = 14, StretchDirection = StretchDirection.DownOnly,
+                    Child = new TextBlock { Text = name, FontSize = 10.5, TextAlignment = TextAlignment.Center } });
                 var border = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(2, 4, 2, 6), Child = tile };
                 var button = Bare(border, () => { model.Edit(x => x.hero = power); Play(Act.leftPaw); });
                 AutomationProperties.SetName(button, L("edit.power") + ": " + name);
                 button.Margin = new Thickness(0, 0, 6, 6);
                 choices.Children.Add(button);
-                updates.Add(x => border.Background = Toy.B(x.hero == power ? Toy.Accent(model) : Toy.Tile(model)));
+                updates.Add(x => {
+                    bool selected = x.hero == power;
+                    border.Background = Toy.B(selected ? Toy.Accent(model) : Toy.Tile(model));
+                    button.Foreground = selected ? Ink : Dark;
+                    AutomationProperties.SetItemStatus(button, selected ? L("state.on") : "");
+                });
             }
             Row(L("edit.power"), choices);
-            if (s.hero != Power.none) Tint(L("edit.powerColour"), x => x.accent, (x, v) => x.accent = v);
+            if (s.hero != Power.none)
+            {
+                Tint(L("edit.powerColour"), x => x.accent, (x, v) => { x.accent = v; Play(Act.bothPaws); });
+                Tint(T("Второй цвет эффекта","Secondary effect colour"), x => x.Secondary,
+                    (x, v) => { x.powerSecondary = v; Play(Act.bothPaws); });
+                side.Children.Add(Link(T("Взять цвет аксессуара","Match accessory colour"), () => {
+                    model.Edit(x => x.powerSecondary = null);
+                    Play(Act.bothPaws);
+                }));
+            }
             Pick(L("edit.wearing"), Skin.AccessoryLabels, x => (int)x.accessory, (x, i) => x.accessory = (Accessory)i);
             if (s.accessory != Accessory.none) Tint(L("edit.itsColour"), x => x.accessoryColor, (x, v) => x.accessoryColor = v);
+            Head(T("Времена года и праздники", "Seasons and holidays"));
+            Note(T("Наряд и эффекты сохранятся отдельной копией в галерее.", "Each outfit and its effects are saved as a new gallery copy."));
+            var seasons = new UniformGrid { Columns = 2 };
+            foreach (var outfit in Outfit.All)
+                seasons.Children.Add(Link(outfit.Name, () => {
+                    model.Add(outfit.Create(model.Current));
+                    Play(Act.bothPaws);
+                }));
+            side.Children.Add(seasons);
         }
         else
         {
@@ -495,7 +570,8 @@ sealed partial class Studio : Window
         PlaySlider Level(string t, string bit, double lo, double hi, Func<double> get, Action<double> put) => Slide(t, bit, lo, hi, s => get(), v => { put(v); model.SaveSoon(); });
         void Line() => side.Children.Add(new Border { Height = 1, Background = Toy.B("000000", 0.1), Margin = new Thickness(0, 4, 0, 12) });
         Navigation();
-        Level(L("cursor.size"), "size", Settings.MinSize, Settings.MaxSize, () => c.size, v => c.size = v); Level(L("cursor.opacity"), "opacity", 0.3, 1, () => c.opacity, v => c.opacity = v); Line();
+        Level(L("cursor.size"), "size", Settings.MinSize, Settings.MaxSize, () => c.size, v => { c.size = v; SetZoom(true); });
+        Level(L("cursor.opacity"), "opacity", 0.3, 1, () => c.opacity, v => c.opacity = v); Line();
         Check(L("cursor.sounds"), () => c.sounds, model.EnableSounds);
         Level(L("cursor.volume"), "volume", 0, 1, () => c.soundVolume, v => { c.soundVolume = v; model.Sound(Act.meow); });
         var open = Pill("mix.open", () => OpenMixer(1), false);
@@ -576,7 +652,11 @@ sealed partial class Studio : Window
         double oldSize = size.Value, oldOpacity = opacity.Value;
         size.Value = 37; opacity.Value = .56;
         if (model.set.size != 37 || model.set.opacity != .56) throw new InvalidOperationException("Cursor controls");
+        PreviewBehaviour(model.Current, .016f);
+        if (Math.Abs(previewScale.ScaleX * 436 / 240 - .37) > .0001 || stage.Opacity != .56)
+            throw new InvalidOperationException("Cursor preview");
         size.Value = oldSize; opacity.Value = oldOpacity;
+        SetZoom(false);
         var slider = Find("cursor.volume");
         foreach (double value in new[] { 0.0, 0.01, 0.05 })
         {

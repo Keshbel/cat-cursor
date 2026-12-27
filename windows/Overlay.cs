@@ -78,6 +78,15 @@ sealed class Overlay
     public void Stop() { if (thread == null) return; stop = true; if (Thread.CurrentThread != thread) thread.Join(3000); thread = null; HasYarn = false; SystemPointer.Restore(); }
     public void ToggleYarn() => todo.Enqueue(() => { if (yarn.Present) yarn.Remove(); else yarn.Toss(); });
 
+    // Wake immediately on raw mouse input instead of sleeping through a tap.
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr handles, uint timeout, uint mask, uint flags);
+    static void Rest(uint ms)
+    {
+        if (MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, ms, 0x0400, 0) == uint.MaxValue)
+            Thread.Sleep((int)ms);
+    }
+
     static bool Down(int key) => (Native.GetAsyncKeyState(key) & 0x8000) != 0;
 
     void Loop()
@@ -97,6 +106,9 @@ sealed class Overlay
     void RunOverlay(Func<bool> detect, ref bool precise)
     {
         var life = new DesktopLife();
+        using var friends = new Friends();
+        bool blank = false;
+        double nextDraw = 0;
         var attention = new Attention();
         using (var trail = new PowerLayer()) using (var win = new Layer(false)) using (var ears = new Ears())
         {
@@ -114,7 +126,7 @@ sealed class Overlay
                     if (!paused)
                     {
                         Sounds.Paused = true;
-                        win.Show(false); trail.Reset(); yarn.Remove(); HasYarn = false;
+                        win.Show(false); friends.Reset(); trail.Reset(); yarn.Remove(); HasYarn = false;
                         SystemPointer.Restore(); pointer = "";
                         ears.Listen(false);
                         if (precise) { Native.timeEndPeriod(1); precise = false; }
@@ -133,7 +145,7 @@ sealed class Overlay
                     var input = new Native.LASTINPUT { size = 8 }; Native.GetLastInputInfo(ref input); lastInput = input.time;
                     slow = 1; fade = 0;
                     ears.Listen(true); win.Present(at.x, at.y, 0); win.Show(true);
-                    attention = new Attention();
+                    attention = new Attention(); nextDraw = 0; blank = false;
                     Sounds.Paused = false; paused = false;
                 }
                 while (todo.TryDequeue(out var job)) job();
@@ -187,21 +199,41 @@ sealed class Overlay
                 var style = model.Current;
                 if (detached) trail.Reset();
                 else if (trail.Step(dt, style, follower, S, fade * model.set.opacity, fade < 0.5,model.set)) win.Raise();
-                if (fade > 0.01 || script != null)
+                bool quiet = follower.idle > 1.5 && M.hypot(follower.pos.x - was.x, follower.pos.y - was.y) < 0.05 && !trail.Visible && !yarn.Moving && follower.anim.act != Act.play;
+                bool saving = script == null && RuntimeStats.BatterySaver(model.set);
+                if (script == null) friends.Step(dt, at, S, follower, model.set, style, detached, fade * model.set.opacity);
+                bool still = quiet && !m.left && !m.right && Math.Abs(target - fade) < .005 &&
+                    (follower.anim.act == Act.sleep || follower.anim.act == Act.sit || follower.anim.act == Act.idle);
+                if (fade <= .01 && script == null)
                 {
+                    if (!blank) win.Present(left, bottom - h, 0);
+                    blank = true;
+                }
+                else if (script != null || !still || blank || now >= nextDraw)
+                {
+                    blank = false;
+                    // Reduce GPU readbacks only on an idle character. A moving or
+                    // reacting pet immediately goes back to the configured rate.
+                    nextDraw = now + (follower.anim.act == Act.sleep ? .15 :
+                        saving ? .12 : detached || follower.idle < 3 ? .042 : .083);
+                    RuntimeStats.Frame();
                     var c = win.Canvas(w, h); Still.Live(c, follower.anim, style, (float)z, (float)((left - x0) / z), (float)((y0 - bottom) / z));
                     win.Present(left, bottom - h, fade * model.set.opacity); watch?.Invoke(scripted, c, follower);
                 }
-                else win.Present(left, bottom - h, 0);
+
                 yarn.Step(dt, at, m.left, S); HasYarn = yarn.Present;
 
-                // Napping costs next to nothing: drop the frame rate when little is happening.
-                bool quiet = follower.idle > 1.5 && M.hypot(follower.pos.x - was.x, follower.pos.y - was.y) < 0.05 && !trail.Visible && !yarn.Moving && follower.anim.act != Act.play;
+                // Keep sampling input between idle renders. Never throttle scripted tests.
+                int fps = RuntimeStats.Cap(model.set.fps, saving);
                 if (script != null) Thread.Sleep(8);
-                else if (follower.anim.act == Act.sleep && follower.idle > 45 || fade < 0.01) Thread.Sleep(55);
+                else if (still || fade < 0.01)
+                {
+                    Rest(fade < .01 || follower.anim.act == Act.sleep ? 80u : 47u);
+                    continue;
+                }
                 else if (quiet) Thread.Sleep(26);
-                else if (model.set.fps == 0 && Native.DwmFlush() != 0) Thread.Sleep(15);
-                int fps = model.set.fps;
+                else if (fps == 0 && Native.DwmFlush() != 0) Thread.Sleep(15);
+
                 if (script == null && fps > 0) {
                     int wait = (int)Math.Ceiling(1000.0/fps - (clock.Elapsed.TotalSeconds-now)*1000);
                     if (wait>0) Thread.Sleep(wait);

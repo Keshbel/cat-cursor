@@ -13,8 +13,26 @@ sealed class IdleShowcase
     Animal animal;
     float clock, phase, weight;
     public V2 Gaze { get; private set; }
-    public bool Honey => animal == Animal.bear && weight > .015f;
-    public float Turn => animal == Animal.fox && weight > 0 ? 2 * PI * smooth((phase - .18f) / .64f) : 0;
+    public bool Feeding;
+    public bool Honey => Feeding || !dozing && !stretching && animal == Animal.bear && weight > .015f;
+    public float Turn => !Feeding && !dozing && !stretching && animal == Animal.fox && weight > 0 ? 2 * PI * smooth((phase - .18f) / .64f) : 0;
+
+    int personality;
+    float time, yawn, greeting;
+    bool dozing, stretching;
+    Animator sample;
+
+    // Sample existing poses only while resting. This leaves the follower's
+    // activity and paw target untouched as soon as the user moves or clicks.
+    public void Mood(int character, int hour, bool naps, double quiet, float clock, float wave)
+    {
+        personality = character;
+        time = clock;
+        greeting = wave;
+        dozing = naps && quiet > 8 && (hour >= 22 || hour >= 0 && hour < 6);
+        stretching = hour >= 6 && hour < 11 && quiet >= 2 && quiet < 3.2;
+        yawn = hour >= 19 && quiet >= 3 && quiet < 5 ? sin((float)(quiet - 3) * PI / 2) : 0;
+    }
 
     public static void Update(Animator a, Style style, P2 pointer, P2 feet, double size,
                               bool observer, bool desktopLife, double dt)
@@ -42,8 +60,53 @@ sealed class IdleShowcase
 
     public void PoseGoal(ref Pose p)
     {
+        if (Feeding)
+        {
+            float nibble = .5f + .5f * sin(time * 11);
+            p.fl = new V3(25, 10, 32 + nibble * 5);
+            p.fr = new V3(25, -10, 32 + nibble * 5);
+            p.headPitch -= .5f;
+            p.head.z -= 3 * nibble;
+            p.mouth += .65f * nibble;
+            return;
+        }
+        if (dozing || stretching)
+        {
+            sample ??= new Animator();
+            sample.play(dozing ? Act.sleep : Act.stretch);
+            sample.seek(dozing ? 1 + time % (PI * 10) : .6f);
+            p = sample.pose;
+            p.eyeOpen = 0;
+            return;
+        }
         p.headYaw += Gaze.x * .31f;
         p.headPitch += Gaze.y * .24f;
+        switch (personality)
+        {
+            case 1: // Lazy
+                p.head.z -= 5; p.headPitch -= .12f; p.eyeOpen *= .67f;
+                break;
+            case 2: // Curious
+                p.headRoll += .28f * sin(time * 1.7f);
+                p.headYaw += .17f * Gaze.x; p.head.z += 2;
+                break;
+            case 3: // Playful
+                float hop = max(0, sin(time * 5)) * smooth(cos(time * 1.2f));
+                p.lift += 5 * hop; p.tailSide += .38f * sin(time * 6);
+                break;
+            case 4: // Calm
+                p.tailWave *= .2f; p.tailSide *= .55f; p.headRoll *= .3f;
+                p.head.z += 1.4f * sin(time * 1.4f);
+                break;
+        }
+        p.headPitch += .35f * yawn;
+        p.mouth += .9f * yawn;
+        p.eyeOpen *= 1 - yawn;
+        if (greeting > 0 && weight == 0)
+        {
+            p.fr = V3.Mix(p.fr, new V3(28, -34, 45), greeting);
+            p.headRoll += .21f * greeting;
+        }
         if (weight <= 0) return;
         float w = weight, wave = sin(phase * 6 * PI), pulse = .5f - .5f * cos(phase * 6 * PI);
         switch (animal)
@@ -96,7 +159,18 @@ sealed class IdleShowcase
     {
         var state = g.Save();
         g.TranslateTransform(paw.x, paw.y + 4);
-        g.ScaleTransform(weight, weight);
+        if (Feeding && animal != Animal.bear)
+        {
+            using var biscuit = new SolidBrush(Style.Rgb("F1B461"));
+            using var rimCookie = new Pen(Style.Rgb("75412F"), 1.5f);
+            g.FillEllipse(biscuit, -11, -11, 22, 22);
+            g.DrawEllipse(rimCookie, -11, -11, 22, 22);
+            g.FillEllipse(Brushes.SaddleBrown, -4, -4, 8, 6);
+            for (int i = -1; i <= 1; i++) g.FillEllipse(Brushes.SaddleBrown, i * 5 - 2, 4 - abs(i) * 2, 4, 4);
+            g.Restore(state);
+            return;
+        }
+        if (!Feeding) g.ScaleTransform(weight, weight);
         g.RotateTransform(5 * sin(phase * 6 * PI));
         using var jar = new GraphicsPath();
         jar.AddBezier(-9, 8, -16, 1, -12, -10, -7, -11);

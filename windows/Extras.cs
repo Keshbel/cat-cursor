@@ -63,7 +63,7 @@ static partial class Extras
                 throw new InvalidDataException();
         }
         var s = Style.FromJson(data); // fresh ID even when importing a built-in character
-        foreach (string color in new[] { s.fur, s.fur2, s.eye, s.pupil, s.outline, s.inner, s.accent, s.accessoryColor })
+        foreach (string color in new[] { s.fur, s.fur2, s.eye, s.pupil, s.outline, s.inner, s.accent, s.accessoryColor, s.Secondary })
             if (!Regex.IsMatch(color, @"\A[0-9a-fA-F]{6}\z")) throw new InvalidDataException();
         if (string.IsNullOrWhiteSpace(s.name) || s.outlineWidth < 0 || s.outlineWidth > 2 ||
             s.pupilSize < .1 || s.pupilSize > 1 || s.eyeSize < .3 || s.eyeSize > 2 ||
@@ -135,6 +135,10 @@ static partial class Extras
             copy.id = original.id;
             if (original.Key != copy.Key) throw new InvalidDataException("Character round trip: " + original.id);
         }
+        var winter = Outfit.All[3].Create(Style.Builtins.First(s => s.animal == Animal.bear));
+        var saved = Unpack(Pack(winter));
+        if (saved.Secondary != winter.Secondary || saved.accent != winter.accent || saved.hero != winter.hero)
+            throw new InvalidDataException("Seasonal colours did not survive sharing");
         var pic = new Style { animal = Animal.picture, imageFile = Guid.NewGuid() + ".png" };
         using (var bmp = new Bitmap(16, 8))
         {
@@ -150,6 +154,10 @@ static partial class Extras
             catch (InvalidDataException) { continue; }
             throw new InvalidDataException("Unsafe style accepted");
         }
+        bool rejected = false;
+        try { Unpack(Pack(new Style { powerSecondary = "#12zz" })); }
+        catch (InvalidDataException) { rejected = true; }
+        if (!rejected) throw new InvalidDataException("Invalid secondary colour accepted");
         VerifyUpdates();
     }
 }

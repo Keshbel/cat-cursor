@@ -3,8 +3,8 @@ using System.Runtime.InteropServices;
 using static M;
 
 // Positions are desktop coordinates in logical points, positive y upward.
-// Inspect only the active window rectangle. Never move or focus other apps.
-sealed class DesktopLife
+// Use only window geometry. Never move or focus other apps.
+sealed partial class DesktopLife
 {
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Native.RECT bounds);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
@@ -48,20 +48,28 @@ sealed class DesktopLife
     {
         if (current != f)
         {
-            current = f; last = null; parked = false; calm = refresh = pitch = 0;
+            ResetMotion(); current = f; last = null; parked = false; calm = refresh = pitch = 0;
         }
-        if (settings.observer || settings.desktopLife)
+        gesture = settings.interact && Native.GetAsyncKeyState(0xA2) < 0 && Native.GetAsyncKeyState(0xA4) < 0;
+        if (settings.observer || settings.desktopLife || settings.interact || settings.reading)
         {
             refresh -= dt;
             if (refresh <= 0 || lastScale != scale)
             {
+                var prior = scene.monitor;
                 scene = Scene.Read(mouse.p, scale, settings.desktopLife);
+                if (scene.monitor != prior || lastScale != scale) ResetMotion();
                 lastScale = scale;
+                if (neighbor != IntPtr.Zero && !VisibleTop(neighbor,scene.work,scale*f.size,out landing))
+                    neighbor = IntPtr.Zero;
                 refresh = scene.moving || mouse.left ? .035 : .18;
             }
         }
+        if (settings.desktopLife && !searched && support != IntPtr.Zero && !scene.moving &&
+            calm >= settings.adventureDelay + 19 && calm < settings.adventureDelay + 20)
+            FindNext(scale*f.size);
         bool detached = Advance(dt, mouse, scale, f, settings);
-        IdleShowcase.Update(f.anim, style, mouse.p, f.pos, f.size, detached, settings.desktopLife, dt);
+        IdleShowcase.Update(f.anim, style, mouse.p, f.pos, f.size, detached, settings.desktopLife && !touching && treat <= 0, dt);
         return detached;
     }
 
@@ -71,21 +79,49 @@ sealed class DesktopLife
         var anim = f.anim;
         anim.pose.rollY += pitch;
         pitch = 0;
-        bool input = !last.HasValue || hypot(m.p.x - last.Value.x, m.p.y - last.Value.y) > .5 ||
+        bool moved = last.HasValue && hypot(m.p.x - last.Value.x, m.p.y - last.Value.y) > .5;
+        bool input = !last.HasValue || moved ||
             m.typed || m.left || m.right || m.other || m.leftClicks + m.rightClicks + m.otherClicks > 0 || m.scroll != 0;
         last = m.p;
-        calm = input || !(s.observer || s.desktopLife) ? 0 : calm + dt;
+        // While observing from a title bar, a mouse move towards Close must
+        // not end the visit before Windows can report the disappearing ledge.
+        bool keepWatching = s.observer && s.desktopLife && support != IntPtr.Zero &&
+            calm >= s.adventureDelay + 17 && !scene.moving;
+        calm = input && !keepWatching || !(s.observer || s.desktopLife) ? 0 : calm + dt;
         double k = f.size;
         var work = scene.work;
         double right = work.r / scale, left = work.l / scale, ground = -work.b / scale + 8*k;
-        double home = right - 94*k;
+        double home = s.restSide == 1 ? (left+right)/2 : s.restSide == 2 ? left+94*k : right-94*k;
+        double ceiling = -work.t / scale;
+        bool click = m.leftClicks + m.rightClicks + m.otherClicks > 0;
+        if (Interact(dt,m,f,s,click || m.left || m.right || m.other || m.scroll != 0,left,right,ground,ceiling)) return true;
+
+        // A click without selection must still tap at its original location.
+        drag = m.left ? drag + (moved ? dt : 0) : 0;
+        readingLeft = !s.reading || click ? 0 : m.typed || drag > .06 ? 1.5 : Math.Max(0,readingLeft-dt);
+        double trip = calm - Math.Max(5,Math.Min(120,s.adventureDelay));
         var w = scene.window;
-        bool ledge = s.desktopLife && scene.active != IntPtr.Zero &&
-            w.t >= work.t + 105*k*scale && w.r <= work.r - 80*k*scale &&
-            w.r > work.l + 200*k*scale && w.r - w.l >= 155*k*scale &&
-            w.b - w.t > 130*k*scale && w.t < work.b - 90*k*scale;
-        bool riding = ledge && scene.moving && m.leftClicks + m.rightClicks + m.otherClicks == 0;
-        if (scene.monitor == IntPtr.Zero || !(s.observer || s.desktopLife && calm >= 12 || riding))
+        bool ledge = s.desktopLife && scene.active != IntPtr.Zero && Fits(w,work,k*scale);
+        bool riding = ledge && scene.moving && !click;
+        bool windowTime = ledge && trip >= 9 && trip < 22;
+        bool airborne = leap > 0 && leap < 1;
+        if (support != IntPtr.Zero && (!ledge || support != scene.active || !riding && !windowTime ||
+            leap > 0 && neighbor == IntPtr.Zero))
+        {
+            ClearSupport();
+            falling = f.pos.y > ground + 1;
+            down = 0;
+            if (trip >= 9) calm = s.adventureDelay + 22;
+            windowTime = airborne = false;
+        }
+        if (click && !s.observer || !(s.desktopLife || s.interact) || scene.monitor == IntPtr.Zero)
+        {
+            ClearSupport();
+            falling = false; afterDrop = 0;
+        }
+        if (!falling) afterDrop = Math.Max(0, afterDrop - dt);
+        if (scene.monitor == IntPtr.Zero || !(s.observer || s.desktopLife && trip >= 0 || riding ||
+            readingLeft > 0 || falling || afterDrop > 0))
         {
             if (parked)
             {
@@ -108,32 +144,47 @@ sealed class DesktopLife
         // approach its right side, climb up and perch on the title bar.
         double x = home, y = ground;
         bool peek = false, climbing = false;
-        if (riding || ledge && calm >= 21 && calm < 34)
+        if (falling)
         {
+            down += 1850 * dt;
+            x = f.pos.x; y = Math.Max(ground, f.pos.y - down*dt);
+            if (y <= ground) falling = false;
+        }
+        else if (afterDrop > 0) x = f.pos.x;
+        else if (riding || windowTime)
+        {
+            support = scene.active;
+            if (riding) { leap = 0; neighbor = IntPtr.Zero; searched = false; }
             double top = -w.t / scale + 4*k;
             double foot = Math.Max(ground, -w.b / scale + 26*k);
             double edge = w.r / scale;
-            if (!riding && calm < 29)
+            if (!riding && trip < 17)
             {
-                float t = clamp01((float)((calm - 24) / 5));
+                float t = clamp01((float)((trip - 12) / 5));
                 x = edge + 14*k;
                 y = foot + (top - foot) * smooth(t);
-                climbing = calm >= 23.8;
+                climbing = trip >= 11.8;
             }
-            else
+            else if (!riding && trip >= 19 && neighbor != IntPtr.Zero)
             {
-                x = edge - 70*k;
-                y = top;
+                if (leap == 0) launch = f.pos;
+                leap = Math.Min(1, leap + dt/.76);
+                airborne = leap < 1;
+                double target = -landing.t / scale + 4*k;
+                double apex = Math.Min(88*k, Math.Max(0,ceiling-100*k-Math.Max(target,launch.y)));
+                x = launch.x + (landing.r / scale - 70*k - launch.x) * leap;
+                y = launch.y + (target-launch.y)*leap + 4*apex*leap*(1-leap);
             }
+            else { x = edge - 70*k; y = top; }
         }
-        else if (calm >= 12 && calm < 21)
+        else if (s.desktopLife && trip >= 0 && trip < 9)
         {
             double range = Math.Min((right-left)*.32, 320*k);
-            x -= range * Math.Sin(Math.PI * Math.Min(1, (calm-12)/6));
-            if (s.desktopLife && scene.peek && calm >= 18)
+            x += (s.restSide == 2 ? 1 : -1)*range*Math.Sin(Math.PI*Math.Min(1,trip/6));
+            if (s.desktopLife && s.restSide == 0 && scene.peek && trip >= 6)
             {
                 peek = true;
-                x = right + (calm < 19 ? 49 : 5)*k;
+                x = right + (trip < 7 ? 49 : 5)*k;
             }
         }
 
@@ -142,24 +193,36 @@ sealed class DesktopLife
         // Long jumps are screen changes. Never sweep across another monitor.
         bool snap = f.pos.x < left || f.pos.x > scene.screen.r / scale + 60*k ||
             f.pos.y < ground - 20*k || f.pos.y > -work.t / scale;
-        double amount = snap ? 1 : 1 - Math.Exp(-(riding ? 28 : climbing ? 12 : 6)*dt);
-        f.pos.x += dx * amount;
-        f.pos.y += dy * amount;
-        double speed = snap ? 0 : distance * amount / (k*dt);
+        double speed;
+        if (riding && !snap)
+        {
+            f.pos.x = Math.Max(left+50*k,Math.Min(right-50*k,Slide(f.pos.x,x,ref inertia.x,dt)));
+            f.pos.y = Math.Max(ground,Math.Min(ceiling-98*k,Slide(f.pos.y,y,ref inertia.y,dt)));
+            speed = 0;
+        }
+        else
+        {
+            inertia = default;
+            double amount = snap || down > 0 || leap > 0 ? 1 : 1 - Math.Exp(-(climbing ? 12 : 6)*dt);
+            if (!falling) down = 0;
+            f.pos.x += dx * amount;
+            f.pos.y += dy * amount;
+            speed = snap || falling || airborne ? 0 : distance * amount / (k*dt);
+        }
         bool walking = speed > 16 && !riding && !peek;
         float heading = climbing || peek ? -2.96f : walking ? dx > 0 ? -.38f : -2.76f : -PI / 2;
         anim.heading += wrapAngle(heading - anim.heading) * (float)(1 - Math.Exp(-9*dt));
         anim.gait = clamp((float)speed/65, 1.1f, 3.2f);
         anim.push = riding ? clamp((float)(dx/(k*45)), -1, 1) : 0;
-        Act act = climbing ? Act.walk : walking ? speed > 225 ? Act.run : Act.walk :
-            calm >= 42 && f.allowSleep ? Act.sleep : riding ? Act.loading : Act.sit;
+        Act act = falling || airborne ? Act.drag : climbing ? Act.walk : walking ? speed > 225 ? Act.run : Act.walk :
+            trip >= 30 && f.allowSleep ? Act.sleep : riding ? Act.loading : Act.sit;
         if (anim.act == Act.sleep && act == Act.sit) act = Act.wake;
         if (anim.act == Act.wake && !anim.finished && act == Act.sit) act = Act.wake;
         anim.play(act);
         anim.step((float)dt);
         if (climbing)
         {
-            pitch = 1.36f * smooth((float)((calm-23.8)/.45)) * smooth((float)((29-calm)/.45));
+            pitch = 1.36f * smooth((float)((trip-11.8)/.45)) * smooth((float)((17-trip)/.45));
             anim.pose.rollY -= pitch;
         }
         return true;
@@ -212,5 +275,67 @@ sealed class DesktopLife
         settings.followSpeed = .4; life.Advance(.02,mouse,1.5,slow,settings);
         settings.followSpeed = 2; life.Advance(.02,mouse,1.5,fast,settings);
         Check(fast.pos.x < slow.pos.x && fast.pos.x > mouse.p.x, "follow speed");
+        // A second ledge becomes available during the original window visit.
+        life.scene.window.r = -500;
+        settings.observer = settings.desktopLife = true;
+        settings.adventureDelay = 5;
+        settings.restSide = 2;
+        life.calm = 0;
+        Wait(2);
+        Check(Math.Abs(f.pos.x + 1186) < 1, "left rest");
+        Wait(5.3);
+        Check(f.pos.x > -940 && f.anim.act == Act.walk, "early outing");
+        Wait(16.5);
+        Check(Math.Abs(f.pos.y + 196) < 1, "first landing");
+        mouse.leftClicks = 1;
+        Check(Step() && life.support == life.scene.active, "observer still perched while closing");
+        mouse.leftClicks = 0;
+        life.neighbor = (IntPtr)3;
+        life.landing = new Native.RECT { l = -1640, t = 300, r = -950, b = 740 };
+        Wait(.56);
+        Check(f.pos.y > -135 && f.pos.x < -465 && f.pos.x > -680, "jump arc");
+        Wait(.6);
+        Check(Math.Abs(f.pos.x + 703.333) < 1 && Math.Abs(f.pos.y + 196) < 1, "second landing");
+        life.neighbor = IntPtr.Zero;
+        Wait(.14);
+        Check(f.pos.y < -200 && f.pos.y > -250 && life.falling, "support lost");
+        Wait(.65);
+        Check(Math.Abs(f.pos.y + 672) < 1 && !life.falling, "land on taskbar");
+        life.calm = 22;
+        Wait(1);
+        life.scene.active = IntPtr.Zero;
+        Wait(.2);
+        Check(life.falling && f.pos.y < -219 && f.pos.y > -260, "foreground closed");
+        Wait(.7);
+        settings.desktopLife = false;
+        settings.interact = true;
+        settings.restSide = 1;
+        Wait(2);
+        Check(Math.Abs(f.pos.x + 640) < 1, "center rest");
+        mouse.p = new P2(f.pos.x, f.pos.y+40);
+        life.gesture = true;
+        Wait(.3);
+        Check(f.anim.act == Act.meow, "stroke");
+        Wait(1);
+        Check(f.anim.idleLife.Feeding && f.anim.act == Act.sit, "treat");
+        mouse.p = new P2(-450,-300);
+        Wait(.2);
+        Check(life.carrying && !f.anim.idleLife.Feeding && Math.Abs(f.pos.y+340) < 1, "carry");
+        life.gesture = false;
+        Wait(.9);
+        Check(!life.carrying && Math.Abs(f.pos.y+672) < 1 && Math.Abs(f.pos.x+450) < 1, "drop");
+        settings.interact = settings.observer = false;
+        settings.reading = true;
+        mouse.typed = true;
+        Wait(1);
+        Check(life.parked && Math.Abs(f.pos.x+640) < 1, "typing rest");
+        mouse.typed = false;
+        Wait(1.7);
+        Check(!life.parked, "resume from typing");
+        mouse.left = true;
+        for (int i=0; i<10; i++) { mouse.p.x -= 2; Step(); }
+        Check(life.parked, "selection rest");
+        mouse.left = false; mouse.leftClicks = 1;
+        Check(!Step() && f.cue == Act.leftPaw, "click takes priority");
     }
 }

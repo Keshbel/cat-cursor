@@ -23,7 +23,7 @@ sealed partial class Studio
     void Navigation()
     {
         var row=new UniformGrid{Columns=2,Margin=new Thickness(0,0,-4,5)};
-        string[] labels={T("Поведение","Behavior"),T("Эффекты","Effects"),T("Пауза","Pause"),T("Профили и файлы","Profiles & files")};
+        string[] labels={T("Поведение","Behavior"),T("Эффекты","Effects"),T("Пауза","Pause"),T("Профили и файлы","Profiles & files"),T("Питомцы","Pets"),T("Нагрузка","Performance")};
         for(int i=0;i<labels.Length;i++)
         {
             int page=i+3;
@@ -50,10 +50,18 @@ sealed partial class Studio
             }
             side.Children.Add(grid);
         }
+        if(mixer==3 || mixer==7) SampleButton();
         if(mixer==3)
         {
             Toggle(T("Режим наблюдателя","Observer mode"),()=>c.observer,v=>c.observer=v);
             Toggle(T("Прогулки и игры у окон","Desktop adventures"),()=>c.desktopLife,v=>c.desktopLife=v);
+            Toggle(T("Режим чтения","Reading mode"),()=>c.reading,v=>c.reading=v);
+            Note(T("При наборе и выделении текста питомец отходит к панели задач.","Move aside while typing or dragging a selection."));
+            Head(T("Место отдыха","Rest position"));
+            Choices(new[]{T("Справа","Right"),T("Центр","Center"),T("Слева","Left")},c.restSide,i=>c.restSide=i);
+            Head(T("До прогулки","Start exploring after"));
+            int[] delays={5,12,30,60,120};
+            Choices(delays.Select(v=>v+T(" с"," s")).ToArray(),Array.IndexOf(delays,c.adventureDelay),i=>c.adventureDelay=delays[i]);
             Toggle(T("Бледнеть над текстом и ссылками","Fade over text and links"),()=>c.smartFade,v=>c.smartFade=v);
             Toggle(T("Режим концентрации","Focus mode"),()=>c.focus,v=>c.focus=v);
             Toggle(T("Новый облик каждый день","A new style each day"),()=>c.daily,v=>{c.daily=v;if(v)model.Daily(DateTime.Today);});
@@ -115,21 +123,66 @@ sealed partial class Studio
             for(int i=0;i<4;i++){int n=i; profiles.Children.Add(Link(ProfileName(n),()=>model.Profile(n),n==c.profile));}
             side.Children.Add(profiles);
             Note(T("Изменения запоминаются в текущем профиле. Язык, исключения и обновления общие.","Changes stay with this profile. Language, excluded apps and updates are shared."));
+            Head(T("Автопереключение","Automatic profiles"));
+            Note(T("Выберите профиль ниже и назначьте ему приложение. При выходе вернётся прежний профиль. Пауза имеет приоритет.","Choose a profile below and assign an app. Leaving the app restores your previous profile. Pause has priority."));
+            var picker=new ComboBox{ItemsSource=Enumerable.Range(0,4).Select(ProfileName).ToArray(),SelectedIndex=c.profile,Height=28,Margin=new Thickness(0,0,4,6)};
+            side.Children.Add(picker);
+            side.Children.Add(Link(T("+ Приложение","+ Application"),()=>{
+                var d=new Microsoft.Win32.OpenFileDialog{Filter="Windows (*.exe)|*.exe",Multiselect=true};
+                if(d.ShowDialog(this)!=true)return;
+                foreach(string file in d.FileNames.Select(Path.GetFileName))
+                    if(!file.Equals("Cat Cursor.exe",StringComparison.OrdinalIgnoreCase))model.Rule(file,picker.SelectedIndex);
+                OpenMixer(6);
+            }));
+            side.Children.Add(Link(T("+ Рабочий стол","+ Desktop"),()=>{model.Rule(Model.DesktopKey,picker.SelectedIndex);OpenMixer(6);}));
+            foreach(var pair in c.appProfiles){
+                string title=pair.Key==Model.DesktopKey?T("Рабочий стол","Desktop"):pair.Key;
+                var remove=Link("×  "+title+" → "+ProfileName(pair.Value),()=>{model.Rule(pair.Key,-1);OpenMixer(6);});
+                remove.ToolTip=T("Удалить правило для ","Remove rule for ")+title;
+                side.Children.Add(remove);
+            }
             Head(T("Облик","Style"));
             var files=new UniformGrid{Columns=2};
             files.Children.Add(Link(T("Импорт","Import"),()=>Extras.Import(this,model)));
             files.Children.Add(Link(T("Экспорт","Export"),()=>Extras.Export(this,model)));
             side.Children.Add(files);
-            Head(T("Обновления · Windows 1.4.0-win.3","Updates · Windows 1.4.0-win.3"));
+            Head(T("Обновления · ","Updates · ")+Extras.Current);
             Toggle(T("Проверять при запуске","Check at startup"),()=>c.autoUpdate,v=>c.autoUpdate=v);
             side.Children.Add(Link(T("Проверить обновления","Check for updates"),()=>Extras.Update(this,model)));
             Note(T("Источник — Keshbel/cat-cursor на GitHub. Архив скачивается по запросу. Установка вручную.","Updates come from Keshbel/cat-cursor on GitHub. Download on request and install manually."));
+        }
+        if(mixer==7)
+        {
+            Toggle(T("Общение с питомцем","Interact with pet"),()=>c.interact,v=>c.interact=v);
+            Note(T("Наведите мышь на питомца и зажмите левые Ctrl + Alt без клика. Подержите полсекунды, чтобы погладить, подождите секунду, чтобы покормить, или двигайте мышью, чтобы перенести.","Hover and hold left Ctrl + left Alt without clicking. Hold half a second to pet, wait a second to feed or move to carry."));
+            Head(T("Характер","Personality"));
+            var moods=new ComboBox{ItemsSource=new[]{T("Обычный","Default"),T("Ленивый","Lazy"),T("Любопытный","Curious"),T("Игривый","Playful"),T("Спокойный","Calm")},Height=28,SelectedIndex=c.personality,Margin=new Thickness(0,0,4,8)};
+            moods.SelectionChanged+=(o,e)=>{if(moods.SelectedIndex>=0){c.personality=moods.SelectedIndex;model.SaveSoon();}};
+            side.Children.Add(moods);
+            Toggle(T("Учитывать время суток","Time of day"),()=>c.circadian,v=>c.circadian=v);
+            Head(T("Друзья у панели задач","Taskbar friends"));
+            Choices(new[]{T("Без друзей","None"),"+1","+2"},c.friends,i=>c.friends=i);
+            Note(T("Друзья наблюдают друг за другом и играют вместе. Дополнительные питомцы увеличивают нагрузку.","Friends watch each other and play together. Extra pets use more resources."));
+        }
+        if(mixer==8)
+        {
+            Toggle(T("Экономия заряда","Battery saver"),()=>c.batterySaver,v=>c.batterySaver=v);
+            Note(T("При работе от батареи — до 30 кадров в секунду. В покое питомец обновляется реже.","Limit rendering to 30 FPS on battery. Idle pets redraw less often."));
+            Head(T("Основной процесс","Main process"));
+            var stats=Note(T("Измеряем…","Measuring…"));
+            stats.FontSize=15;stats.LineHeight=24;
+            var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
+            RuntimeStats meter=null;
+            timer.Tick+=(o,e)=>{if(IsActive && meter!=null)stats.Text=meter.Sample();};
+            stats.Loaded+=(o,e)=>{meter=new RuntimeStats();timer.Start();};
+            stats.Unloaded+=(o,e)=>{timer.Stop();meter=null;};
+            Note(T("FPS показывает отрисовку основного питомца. GPU — самый загруженный движок процесса. Прочерк означает, что счётчик недоступен. Статистика остаётся на компьютере.","FPS measures the main pet. GPU shows the busiest engine of this process. A dash means no counter is available. Measurements stay on this PC."));
         }
     }
 
     internal void CaptureCompanion(string dir)
     {
-        for(int i=0;i<=6;i++)
+        for(int i=0;i<=8;i++)
         {
             if(i==1||i==2)continue;
             OpenMixer(i);UpdateLayout();

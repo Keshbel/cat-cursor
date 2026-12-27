@@ -56,6 +56,11 @@ static class Program
             var model = new Model(); var overlay = new Overlay(model); tray = new Tray(model, overlay, app);
             model.Toggled += () => { if (model.set.enabled) overlay.Start(); else overlay.Stop(); };
             model.Daily(DateTime.Today);
+            var appRules = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            appRules.Tick += (s,e) => model.CheckApp();
+            void UpdateTimer() => appRules.IsEnabled = model.set.appProfiles.Count > 0;
+            model.RulesChanged += UpdateTimer;
+            UpdateTimer();
             var daily = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
             daily.Tick += (s,e) => model.Daily(DateTime.Today); daily.Start();
             if (model.set.enabled) overlay.Start();

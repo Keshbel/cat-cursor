@@ -13,6 +13,8 @@ class Preferences
     public volatile Dictionary<string,double> levels = new Dictionary<string,double>();
     public bool observer, desktopLife, smartFade = true, focus, trails = true;
     public int fps = 60;
+    public bool reading, interact, circadian, batterySaver = true;
+    public int restSide, adventureDelay = 12, friends, personality;
     public double followSpeed = 1, effectSize = 1, effectOpacity = 1;
     public volatile Dictionary<string,double> intensity = new Dictionary<string,double>();
 
@@ -26,6 +28,10 @@ class Preferences
     static double Limit(double x,double min,double max) => double.IsNaN(x) ? min : Math.Max(min,Math.Min(max,x));
     public void Normalize()
     {
+        restSide = Math.Max(0, Math.Min(2, restSide));
+        adventureDelay = Math.Max(5, Math.Min(120, adventureDelay));
+        friends = Math.Max(0, Math.Min(2, friends));
+        personality = Math.Max(0, Math.Min(4, personality));
         size = Limit(size,Settings.MinSize,Settings.MaxSize); opacity = Limit(opacity,.3,1);
         soundVolume = Limit(soundVolume,0,1); followSpeed = Limit(followSpeed,.4,2);
         effectSize = Limit(effectSize,.4,2); effectOpacity = Limit(effectOpacity,0,1);
@@ -45,6 +51,14 @@ sealed partial class Model
     public bool Snoozing => Interlocked.Read(ref resumeAt) > DateTime.UtcNow.Ticks;
     public void Snooze(int minutes) => Interlocked.Exchange(ref resumeAt,minutes <= 0 ? 0 : DateTime.UtcNow.AddMinutes(minutes).Ticks);
     public void Profile(int index)
+    {
+        if(index < 0 || index > 3) return;
+        set.returnProfile = -1;
+        ignoredApp = activeApp;
+        SwitchProfile(index);
+        SaveSoon();
+    }
+    void SwitchProfile(int index)
     {
         if (index == set.profile || index < 0 || index > 3) return;
         var profiles = new Dictionary<string,Preferences>(set.profiles ?? new Dictionary<string,Preferences>());

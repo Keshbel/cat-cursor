@@ -23,6 +23,10 @@ sealed class Style
     public string inner = "161616";
     public bool nose = false;
     public string accent = "E5B437";
+    // Older styles used the accessory colour for both cloth and particles.
+    // A null override keeps that link until the second colour is edited.
+    public string powerSecondary;
+    public string Secondary => powerSecondary ?? accessoryColor;
     public Accessory accessory = Accessory.none;
     public string accessoryColor = "D8392F";
     public float chub = 1, head = 1, ears = 1, tail = 1, fluff = 1;

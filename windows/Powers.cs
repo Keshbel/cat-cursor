@@ -40,6 +40,8 @@ sealed class Powers
     double strength = 1;
     double clock, owed, nextIdle = 1.5, strandAt = -1;
     Color main, second;
+    string firstHex, secondHex;
+    bool customPalette;
     int trailBolts;
     public RectangleF Bounds { get; private set; }
     public bool Empty => bits.Count == 0 && bolts.Count == 0;
@@ -64,7 +66,13 @@ sealed class Powers
         if (kind != power || k <= 0) { Clear(); kind = power; }
         clock += dt;
         if (kind == Power.none || k <= 0) return;
-        main = Style.Rgb(s.accent); second = Style.Rgb(s.accessoryColor);
+        if (firstHex != s.accent || secondHex != s.Secondary || customPalette != (s.powerSecondary != null))
+        {
+            Clear();
+            main = Style.Rgb(firstHex = s.accent);
+            second = Style.Rgb(secondHex = s.Secondary);
+            customPalette = s.powerSecondary != null;
+        }
         double drag = Exp(-2.2 * dt);
         int live = 0;
         for (int i = 0; i < bits.Count; i++)
@@ -150,7 +158,7 @@ sealed class Powers
     void Smoke(P2 p, double k, double? x = null, double? y = null) =>
         Add(Shape.Smoke, p, k, x ?? R(-16,16), y ?? R(2,26), R(.5,.95), R(9,16), 12, Fade(R(0,1)<.7 ? second : main,.55), R(0,6), R(-2,2));
     void Rock(P2 p, double k, double x, double y, double floor) =>
-        Add(Shape.Rock, p, k, x, y, R(.55,.9), R(4,8), -1, Color.FromArgb(139,123,107), R(0,6), R(-9,9), floor);
+        Add(Shape.Rock, p, k, x, y, R(.55,.9), R(4,8), -1, customPalette ? second : Color.FromArgb(139,123,107), R(0,6), R(-9,9), floor);
 
     void TrailBit(P2 p, double floor, double k)
     {
@@ -159,7 +167,7 @@ sealed class Powers
             case Power.fire: Flame(p,k); break;
             case Power.ice:
                 if (R(0,1)<.55) Add(Shape.Flake,p,k,R(-20,20),R(-25,15),R(.6,1.1),R(3,6.5),-1,main,R(0,3),R(-2,2));
-                else Add(Shape.Smoke,new P2(p.x,floor+R(-2,5)*k),k,0,0,.9,R(4,8),-4,Color.FromArgb(140,234,248,255));
+                else Add(Shape.Smoke,new P2(p.x,floor+R(-2,5)*k),k,0,0,.9,R(4,8),-4,customPalette ? Color.FromArgb(140,second) : Color.FromArgb(140,234,248,255));
                 break;
             case Power.quake:
                 if (R(0,1)<.35) Rock(new P2(p.x,floor+3*k),k,R(-60,60),R(60,150),floor+R(-6,4)*k);
@@ -201,7 +209,7 @@ sealed class Powers
                 case Power.ice:
                     Flash(p,Offset(p,x,y*.7,R(16,30)*k*big),2.6*k,.4,main,k);
                     angle = iceOff + i*2*PI/count + R(-.2,.2);
-                    Add(Shape.Flake,p,k,Cos(angle)*R(40,110),Sin(angle)*R(30,80)+20,.75,R(4,7),-3,main,0,R(-4,4));
+                    Add(Shape.Flake,p,k,Cos(angle)*R(40,110),Sin(angle)*R(30,80)+20,.75,R(4,7),-3,customPalette ? second : main,0,R(-4,4));
                     break;
                 case Power.quake: Rock(p,k,x*R(50,130),R(110,230)*big,floor+R(-10,4)*k); break;
                 case Power.shadow: Smoke(p,k,x*R(40,100)*big,y*R(25,60)*big); break;
@@ -341,8 +349,8 @@ sealed class Powers
                     case Shape.Flame:
                         brush.Color = Fade(c,.38); g.FillPath(brush,shape);
                         g.ScaleTransform(.85f,.85f); brush.Color = c; g.FillPath(brush,shape);
-                        brush.Color = Color.FromArgb(c.A,255,190,85); g.FillEllipse(brush,-.5f,-.73f,1,1);
-                        brush.Color = Color.FromArgb(c.A,255,245,184); g.FillEllipse(brush,-.31f,-.56f,.62f,.62f);
+                        brush.Color = customPalette ? Color.FromArgb(c.A,main) : Color.FromArgb(c.A,255,190,85); g.FillEllipse(brush,-.5f,-.73f,1,1);
+                        brush.Color = customPalette ? Color.FromArgb(c.A,Color.White) : Color.FromArgb(c.A,255,245,184); g.FillEllipse(brush,-.31f,-.56f,.62f,.62f);
                         break;
                     case Shape.Flake:
                         pen.Color = Fade(c,.85); pen.Width = .4f; g.DrawPath(pen,shape);

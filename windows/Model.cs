@@ -24,6 +24,8 @@ sealed class Settings : Preferences
     public const int MinSize = 24, MaxSize = 150;
     public string language = "", look = "yarn", lastDay = "";
     public bool enabled = true, daily, autoUpdate;
+    public Dictionary<string,int> appProfiles = new Dictionary<string,int>();
+    public int returnProfile = -1;
     public int profile, pauseMinutes = 15;
     public volatile string[] exclusions = Array.Empty<string>();
     public Dictionary<string,Preferences> profiles = new Dictionary<string,Preferences>();
@@ -65,10 +67,15 @@ sealed partial class Model
         set.exclusions ??= Array.Empty<string>();
         if (set.pauseMinutes != 5 && set.pauseMinutes != 15 && set.pauseMinutes != 30) set.pauseMinutes = 15;
         if (set.profile < 0 || set.profile > 3) set.profile = 0;
+        set.appProfiles = (set.appProfiles ?? new Dictionary<string,int>())
+            .Where(x => x.Value >= 0 && x.Value < 4 && !string.IsNullOrWhiteSpace(x.Key))
+            .GroupBy(x => x.Key.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Value);
+        if (set.returnProfile < 0 || set.returnProfile > 3) set.returnProfile = -1;
         Lang.Use(set.language); Red = set.look != "parts";
         try { if (File.Exists(l)) custom.AddRange(js.Deserialize<List<Dictionary<string, object>>>(File.ReadAllText(l)).Select(Style.FromJson)); }
         catch (Exception e) when (!(e is OutOfMemoryException)) { custom.Clear(); try { File.Copy(l, Path.Combine(Store.Folder, "styles-unreadable-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".json")); } catch (IOException) { } }
         now = Find();
+        if (set.returnProfile >= 0) ApplyApp("");
     }
     Style Find() => custom.Concat(Style.Builtins).FirstOrDefault(x => x.id == set.selected) ?? Style.Builtins[0];
     public IEnumerable<Style> All => Style.Builtins.Concat(custom);

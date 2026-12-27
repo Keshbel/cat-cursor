@@ -11,7 +11,7 @@ sealed class GameMode
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int length);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
+    internal static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out Native.RECT rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Native.POINT point);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
@@ -44,7 +44,7 @@ sealed class GameMode
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException) { }
     }
 
-    static string ImagePath(uint pid)
+    internal static string ImagePath(uint pid)
     {
         IntPtr handle = Native.OpenProcess(0x1000, false, pid);
         if (handle == IntPtr.Zero) return "";
