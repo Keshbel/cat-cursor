@@ -65,8 +65,8 @@ sealed partial class Studio
         }
         if(mixer==12)
         {
-            Toggle(T("Не мешать работе","Stay clear while working"),()=>c.quietWork,v=>c.quietWork=v);
-            Note(T("При наборе текста, перетаскивании, частых кликах и прокрутке питомец отходит в сторону и затихает. Работает с видимой стрелкой.","While typing, dragging, clicking repeatedly or scrolling, your pet steps aside and stays quiet. Requires a visible pointer."));
+            Toggle(T("Приглушать при работе","Fade and mute while working"),()=>c.quietWork,v=>c.quietWork=v);
+            Note(T("При наборе текста, перетаскивании, частых кликах и прокрутке питомец остаётся рядом, становится прозрачнее и затихает. Работает с видимой стрелкой.","While typing, dragging, clicking repeatedly or scrolling, your pet stays close, fades and goes quiet. Requires a visible pointer."));
             Toggle(T("Живой взгляд","Independent gaze"),()=>c.livelyEyes,v=>c.livelyEyes=v);
             Toggle(T("Держаться за окно","Grip moving windows"),()=>c.holdLedge,v=>c.holdLedge=v);
             Toggle(T("Запоминать поглаживания","Remember petting"),()=>c.rememberPet,v=>c.rememberPet=v);

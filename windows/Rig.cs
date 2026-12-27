@@ -36,6 +36,14 @@ sealed class Rig
     const float camS = 0.42f, camC = 0.9075f;       // camera looks down about 25 degrees
     public static V2 ProjectGround(float x, float y) => new V2(x, y * camS);
 
+    // Head centre relative to the feet for upright poses, without building a render frame.
+    public static V2 HeadOffset(Pose p, float heading)
+    {
+        float c = cos(heading), s = sin(heading), k = 1 - p.squash * .5f;
+        return new V2(k * (c*p.head.x - s*p.head.y),
+            camS*k * (s*p.head.x + c*p.head.y) + camC * (p.head.z*(1+p.squash) + p.lift));
+    }
+
     readonly RigFrame o = new RigFrame();
     readonly Pose pose; readonly float ch, sh, cx, sx, cy, sy; readonly bool rolling;
     V3 F, L, U; float hs;

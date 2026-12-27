@@ -49,22 +49,26 @@ sealed class IdleShowcase
         yawn = hour >= 19 && quiet >= 3 && quiet < 5 ? sin((float)(quiet - 3) * PI / 2) : 0;
     }
 
+    static bool Tracks(Act act) => act == Act.sit || act == Act.idle || act == Act.walk ||
+        act == Act.run || act == Act.loading || act == Act.drag || act == Act.meow ||
+        act == Act.leftPaw || act == Act.rightPaw || act == Act.bothPaws;
+
     public static void Update(Animator a, Style style, P2 pointer, P2 feet, double size,
                               bool observer, bool desktopLife, double dt)
     {
         var life = a.idleLife;
         bool still = a.act == Act.idle || a.act == Act.sit;
         float dx = 0, dy = 0;
-        if ((observer || life.LivelyGaze) && still && style.animal != Animal.picture)
+        if ((observer && still || life.LivelyGaze && Tracks(a.act)) && style.animal != Animal.picture)
         {
             // Use the projected centre of the head rather than the feet.
-            dx = (float)((pointer.x - feet.x) / size) - cos(a.heading) * a.pose.head.x;
-            dy = (float)((pointer.y - feet.y) / size) - (.9075f * a.pose.head.z + .42f * sin(a.heading) * a.pose.head.x);
+            var head = Rig.HeadOffset(a.pose, a.heading + a.spin + (still ? life.Turn : 0));
+            dx = (float)((pointer.x - feet.x) / size) - head.x;
+            dy = (float)((pointer.y - feet.y) / size) - head.y;
             float length = max(34, hypot(dx, dy));
             dx /= length; dy /= length;
         }
-        // Pupils acquire a target before the neck turns. When following the mouse,
-        // only the pupils move so the head does not keep bobbing towards the paws.
+        // Pupils acquire a target before the neck turns.
         float blend = 1 - (float)Math.Exp(-(life.LivelyGaze ? 32 : 11) * dt);
         life.Gaze = new V2(life.Gaze.x + (dx - life.Gaze.x) * blend,
                            life.Gaze.y + (dy - life.Gaze.y) * blend);
@@ -72,7 +76,7 @@ sealed class IdleShowcase
         else
         {
             float turn = 1 - (float)Math.Exp(-5 * dt);
-            float reach = observer ? smooth((hypot(dx, dy) - .24f) / .76f) : 0;
+            float reach = smooth((hypot(dx, dy) - .24f) / .76f);
             life.headAim = new V2(life.headAim.x + (dx * reach - life.headAim.x) * turn,
                                   life.headAim.y + (dy * reach - life.headAim.y) * turn);
         }
@@ -82,6 +86,19 @@ sealed class IdleShowcase
         life.clock = desktopLife && still && life.SpeciesRoutine && !life.performing ? (life.clock + (float)dt) % 18 : 0;
         life.phase = clamp01((life.clock - 2.4f) / 3.2f);
         life.weight = smooth(life.phase / .16f) * smooth((1 - life.phase) / .18f);
+    }
+
+    public void Look(ref Pose p, Act act, float heading)
+    {
+        if (!LivelyGaze || !Tracks(act)) return;
+        bool resting = act == Act.sit || act == Act.idle || act == Act.loading;
+        float weight = hypot(headAim.x, headAim.y);
+        float yaw = wrapAngle(-PI/2 + headAim.x * .82f - heading);
+        // Keep the neck aligned with the body in a stride or when facing away.
+        float limit = resting ? 1.08f : .52f;
+        float turn = weight * (1 - smooth((abs(yaw)-1.9f)/1.1f));
+        p.headYaw += (clamp(yaw,-limit,limit) - p.headYaw) * turn;
+        p.headPitch += (.43f + headAim.y * .78f - p.headPitch) * weight * (resting ? 1 : .72f);
     }
 
     public void PoseGoal(ref Pose p)
@@ -105,8 +122,11 @@ sealed class IdleShowcase
             p.eyeOpen = 0;
             return;
         }
-        p.headYaw += headAim.x * .31f;
-        p.headPitch += headAim.y * .24f;
+        if (!LivelyGaze)
+        {
+            p.headYaw += headAim.x * .31f;
+            p.headPitch += headAim.y * .24f;
+        }
         switch (personality)
         {
             case 1: // Lazy
@@ -315,6 +335,56 @@ sealed class IdleShowcase
         }
         sheet.Save(Path.Combine(directory, "idle-showcase.png"), ImageFormat.Png);
         VerifyGestures(directory, canvas);
+        VerifyTracking(directory, canvas);
+    }
+
+    static void VerifyTracking(string directory, Surface canvas)
+    {
+        using var sheet = new Bitmap(1280, 900);
+        using var g = Graphics.FromImage(sheet);
+        g.Clear(Style.Rgb("CEDBE9"));
+        var style = Style.Builtins.First(s => s.id == "santa");
+        const float dt = 1f/60;
+        for (int i=0; i<12; i++)
+        {
+            var f = new Follower { size=.76 };
+            var a = f.anim;
+            a.idleLife.LivelyGaze = true;
+            var m = new MouseSample { p=f.pos };
+            int side = i%2 == 0 ? -1 : 1;
+            if (i<4)
+            {
+                a.heading = -PI/2;
+                a.play(Act.sit);
+                m.p.x += side*45;
+                m.p.y += i<2 ? 68 : 4;
+            }
+            for (int tick=0; tick<100; tick++)
+            {
+                if (i<4) a.step(dt);
+                else
+                {
+                    if (tick<20 || i>=8) m.p.x += side*10;
+                    m.left = i>=10;
+                    m.leftClicks = (i>=6 && i<8 && tick==91 || i>=10 && tick==0) ? 1 : 0;
+                    f.step(dt,m);
+                }
+                Update(a,style,m.p,f.pos,f.size,false,false,dt);
+            }
+            if (i>=10 && a.act!=Act.drag) throw new InvalidOperationException("Expected drag");
+            if (i<4 && (side*a.pose.headYaw<.25f || (i<2 ? a.pose.headPitch<.6f : a.pose.headPitch>.25f)))
+                throw new InvalidOperationException("Head missed target " + i);
+            if (hypot(a.idleLife.Gaze.x,a.idleLife.Gaze.y)<.5f)
+                throw new InvalidOperationException("Lost gaze in " + a.act);
+            Still.Live(canvas,a,style,2);
+            int x = i%4*320, y = i/4*300;
+            g.DrawImage(canvas.bmp,new Rectangle(x,y,320,300),80,100,320,300,GraphicsUnit.Pixel);
+            float px = x+160+(float)((m.p.x-f.pos.x)*2/f.size);
+            float py = y+224-(float)((m.p.y-f.pos.y)*2/f.size);
+            g.DrawLine(Pens.Red,px-6,py,px+6,py);
+            g.DrawLine(Pens.Red,px,py-6,px,py+6);
+        }
+        sheet.Save(Path.Combine(directory,"tracking.png"),ImageFormat.Png);
     }
 
     static void VerifyGestures(string directory, Surface canvas)
@@ -327,9 +397,9 @@ sealed class IdleShowcase
         const float delta = 1f / 60;
         for (int i = 0; i < 10; i++)
             Update(a, style, new P2(-100, 64), default, 1, false, false, delta);
-        if (life.Gaze.x > -.8f || life.headAim.x != 0)
+        if (life.Gaze.x > -.8f || life.headAim.x >= -.4f)
             throw new InvalidOperationException("Independent follower gaze");
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < 11; i++)
             Update(a, style, new P2(120, 64), default, 1, true, true, delta);
         if (life.Gaze.x < .7f || life.headAim.x <= 0 || life.headAim.x > .5f)
             throw new InvalidOperationException("Eye and neck response");

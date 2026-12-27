@@ -72,7 +72,7 @@ sealed partial class DesktopLife
             calm >= settings.adventureDelay + 19 && calm < settings.adventureDelay + 20)
             FindNext(scale*f.size);
         bool detached = Advance(dt, mouse, scale, f, settings);
-        IdleShowcase.Update(f.anim, style, mouse.p, f.pos, f.size, detached, settings.desktopLife && !touching && treat <= 0, dt);
+        IdleShowcase.Update(f.anim, style, mouse.p, f.pos, f.size * f.shrink, detached, settings.desktopLife && !touching && treat <= 0, dt);
         return detached;
     }
 
@@ -120,7 +120,7 @@ sealed partial class DesktopLife
             if (trip >= 9) calm = s.adventureDelay + 22;
             windowTime = airborne = false;
         }
-        if (click && !s.observer || !(s.desktopLife || s.interact) || scene.monitor == IntPtr.Zero)
+        if ((click || moved || m.scroll != 0 || m.typed) && !s.observer || !(s.desktopLife || s.interact) || scene.monitor == IntPtr.Zero)
         {
             ClearSupport();
             falling = false; afterDrop = 0;
@@ -293,6 +293,12 @@ sealed partial class DesktopLife
         Frames(70);
         Check(edge.brace<.001,"recover from window motion");
         settings.observer=false;
+        var returning = new DesktopLife { scene=edge.scene, last=mouse.p, calm=settings.adventureDelay+18 };
+        var walker = new Follower { size=.76, pos=pet.pos };
+        Check(returning.Advance(.02,mouse,1.5,walker,settings) && returning.support!=IntPtr.Zero,"rest on ledge");
+        var move = new MouseSample {p=new P2(-820,-420)};
+        Check(!returning.Advance(.02,move,1.5,walker,settings) &&
+              hypot(walker.pos.x-move.p.x,walker.pos.y-move.p.y)<28,"return from ledge on motion");
         mouse.leftClicks=1;
         Check(!edge.Advance(.02,mouse,1.5,pet,settings) && pet.cue==Act.leftPaw,"edge releases click");
         mouse.leftClicks=0;

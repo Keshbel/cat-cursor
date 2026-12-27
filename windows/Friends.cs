@@ -154,6 +154,8 @@ sealed class Friends : IDisposable
             P2 aim = count == 1 ? main.pos :
                 new P2(Position(1-i, count, left, right, size, anchor, cycle, out _, out _), y);
             aim.y += 52 * size;
+            pet.idleLife.LivelyGaze = s.livelyEyes;
+            if (s.livelyEyes) aim = new P2(at.x / scale, -at.y / scale);
             float direction = abs(speed) > 10 ? speed : (float)(aim.x - x);
             float heading = direction > 0 ? -.67f : -PI + .67f;
             pet.heading += wrapAngle(heading - pet.heading) * (1 - (float)Math.Exp(-9 * delta));

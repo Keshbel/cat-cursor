@@ -104,14 +104,16 @@ sealed class Follower
         var g = Rig.ProjectGround(cos(anim.heading) * 33, sin(anim.heading) * 33);
         double ex = m.p.x - g.x * k - pos.x, ey = m.p.y - (g.y * k - 1) - pos.y, err = hypot(ex, ey), speed = 0;
         gap = dist;
-        bool separate = working || reactions?.keepClear == true;
+        bool separate = reactions?.keepClear == true;
         if (separate)
         {
             ex = m.p.x + clearSide * (76 * k + 10) - pos.x;
             ey = m.p.y - 28 * k - pos.y;
             err = hypot(ex,ey);
         }
-        double f = 1 - Math.Exp(-(m.left ? 22.0 : 11.0) * followSpeed * dt);
+        // Keep the soft finish near the paw, but recover quickly after long moves.
+        double rate = (m.left ? 22 : 14) + Math.Min(120, .65 * Math.Max(0, err - 8*k));
+        double f = 1 - Math.Exp(-rate * followSpeed * dt);
         pos.x += ex * f; pos.y += ey * f; speed = err * f / dt;
         double unit = speed / k;        // rig units per second
         double push = (unit - velocity) * (1 - Math.Exp(-9 * dt)); velocity += push;
@@ -170,7 +172,8 @@ sealed class Follower
             if (cue.HasValue) tapPoint = m.p;
             if (tapPoint is P2 hit)
             {
-                if (anim.t >= 0.30f || anim.t > 0.16f && hypot(m.p.x - hit.x, m.p.y - hit.y) > 3)
+                double drift = hypot(m.p.x - hit.x, m.p.y - hit.y);
+                if (anim.t >= 0.30f || drift > 10*k + 2 || anim.t > 0.16f && drift > 3)
                     tapPoint = null;
                 else
                 {

@@ -158,7 +158,7 @@ sealed class Overlay
 
                 if (slow > 0.2)     // things that only need checking a few times a second
                 {
-                    if (model.set.keepClear || model.set.quietWork)
+                    if (model.set.keepClear)
                     {
                         var info = new Native.MONITORINFO { size = 40 };
                         if (Native.GetMonitorInfo(Native.MonitorFromPoint(at, 2), ref info))

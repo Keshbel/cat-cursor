@@ -25,7 +25,16 @@ static class ActivityTest
             f.working=work.Step(1d/60,c,drag);
             f.step(1d/60,drag);
         }
-        Check(f.working && f.pos.x>550,"clear the selection");
+        Check(f.working && M.hypot(f.pos.x-500,f.pos.y-500)<28,"stay close during selection");
+        f.step(1d/60,click);
+        Check(f.tapPoint?.x==500,"tap during quiet work");
+        var motion=new MouseSample {p=click.p};
+        for(int i=0;i<36;i++)
+        {
+            motion.p.x+=16;
+            f.step(1d/60,motion);
+            Check(M.hypot(f.pos.x-motion.p.x,f.pos.y-motion.p.y)<56,"follow after click");
+        }
         for(int i=0;i<120;i++) f.working=work.Step(1d/60,c,default);
         f.step(1d/60,click);
         Check(f.tapPoint?.x==500,"tap returns");

@@ -247,6 +247,7 @@ sealed class Animator
             if (time > blinkAt) { p.eyeOpen = 0; }
             if (time > twitchAt) { p.earBack += 0.3f; }
         }
+        idleLife.Look(ref p, act, heading);
         if (act == Act.idle || act == Act.sit) idleLife.PoseGoal(ref p);
         return p;
     }

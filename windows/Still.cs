@@ -17,8 +17,18 @@ static class Still
         var life = a.idleLife;
         var f = Rig.Build(a.pose, s, a.heading + a.spin + (a.act == Act.idle || a.act == Act.sit ? life.Turn : 0), a.eyes, a.act == Act.loading ? M.frac(a.time * 1.1f) : -1, a.time, wind: a.wind);
         // Unused components of the face axes carry the gaze in eye-local units.
-        f.u.headL.w = life.Gaze.x;
-        f.u.headU.w = life.Gaze.y;
+        var gaze = life.Gaze;
+        if (life.LivelyGaze)
+        {
+            var l = f.u.headL;
+            var u = f.u.headU;
+            // Project onto the moving face axes so a head tilt also rotates the eye offsets.
+            float x = gaze.x*l.x + gaze.y*l.y, y = gaze.x*u.x + gaze.y*u.y;
+            float gain = M.hypot(gaze.x,gaze.y) / Math.Max(.3f, M.hypot(x,y));
+            gaze = new V2(x*gain,y*gain);
+        }
+        f.u.headL.w = gaze.x;
+        f.u.headU.w = gaze.y;
         if (pic) to.Clear(); else Renderer.Shared.Draw(f, to, scale, ox, oy);
         if (!pic && !bones && !life.Honey && !Effects.Active(a)) return;
         using (var g = Graphics.FromImage(to.bmp))
