@@ -64,6 +64,8 @@ static class Native
     [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
 
+    [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
+
     public static double Scale(POINT p) => GetDpiForMonitor(MonitorFromPoint(p, 2), 0, out var x, out _) == 0 && x > 0 ? x / 96.0 : 1;
 }
 

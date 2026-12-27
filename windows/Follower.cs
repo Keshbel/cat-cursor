@@ -27,6 +27,7 @@ sealed class Follower
     public double calm; double playFrom = 12, playFor = 15;   // calm: no mouse and no keyboard
     public double shrink = 1, idle, gap;
     public Act? cue;                    // set for the one frame where a move with a sound begins
+    public P2? tapPoint { get; private set; }
     P2? last, trail, downAt;            // trail: dragged behind the pointer like a leash, so the cat faces where it is going
     double velocity, scrollIdle = 9, dirX, runX, runStart, clock, cooldown, nextStretch = 14;
     float wanted = -2.3f; bool dragging;
@@ -136,6 +137,30 @@ sealed class Follower
         anim.gait = anim.act == Act.run ? (float)Math.Min(3.4, Math.Max(2, unit / 120)) : (float)Math.Min(2.6, Math.Max(1.1, unit / 55));
         if (m.scroll != 0) anim.rollSpeed = clamp((float)Math.Abs(m.scroll) * 1.1f + 4, 4, 16) * (m.scroll > 0 ? -1 : 1);
         anim.step((float)dt);
+
+        // A click can arrive before the follower catches up. Keep the impact at
+        // the sampled pointer location while the paw lands, then resume pursuit.
+        if (anim.act != Act.leftPaw && anim.act != Act.rightPaw && anim.act != Act.bothPaws)
+            tapPoint = null;
+        else
+        {
+            if (cue.HasValue) tapPoint = m.p;
+            if (tapPoint is P2 hit)
+            {
+                if (anim.t >= 0.30f || anim.t > 0.16f && hypot(m.p.x - hit.x, m.p.y - hit.y) > 3)
+                    tapPoint = null;
+                else
+                {
+                    var paw = Rig.TapPoint(anim);
+                    double contact = smooth(clamp01((anim.t - 0.075f) / 0.065f));
+                    double approach = Math.Min(1, dt / Math.Max(dt, 0.09 - anim.t));
+                    double tx = hit.x - k * (g.x + (paw.x - Rig.OriginX - g.x) * contact);
+                    double ty = hit.y - k * (g.y + (paw.y - Rig.OriginY - g.y) * contact);
+                    pos.x += (tx - pos.x) * approach;
+                    pos.y += (ty - pos.y) * approach;
+                }
+            }
+        }
     }
     public void jump(P2 p) { pos = p; last = p; trail = null; }
 }

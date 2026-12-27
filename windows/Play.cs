@@ -132,7 +132,11 @@ sealed class PlaySlider : Slider
     double F => Math.Max(0, Math.Min(1, (Value - Minimum) / (Maximum - Minimum)));
     double R => Toy.Yarn(model) ? 18 : 20;
     double Run => Math.Max(1, ActualWidth - 2 * R);
-    void Put(double x) => Value = Minimum + Math.Max(0, Math.Min(1, (x - grab - R) / Run)) * (Maximum - Minimum);
+    void Put(double x)
+    {
+        double value = Minimum + Math.Max(0, Math.Min(1, (x - grab - R) / Run)) * (Maximum - Minimum);
+        Value = bit == "size" ? Math.Round(value) : (bit == "volume" || bit == "opacity") ? Math.Round(value, 2) : value;
+    }
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { Focus(); CaptureMouse(); double x = e.GetPosition(this).X; grab = x - (R + F * Run); if (Math.Abs(grab) > R) grab = 0; Put(x); e.Handled = true; }
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (IsMouseCaptured) Put(e.GetPosition(this).X); }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { ReleaseMouseCapture(); e.Handled = true; }

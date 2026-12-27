@@ -7,10 +7,15 @@ A small animated companion follows your pointer. The Windows work in this fork e
 **Project credits**
 [Didier B. (@brocketdesign)](https://github.com/brocketdesign) created [Cat Cursor](https://github.com/brocketdesign/cat-cursor), including the original Windows app and the macOS superheroes. The original project credits [bitan paul (@bitan_builds)](https://x.com/bitan_builds/status/2136065279038029899) for the concept. [@Keshbel](https://github.com/Keshbel) maintains this independent Windows fork.
 
-> [!IMPORTANT]
-> This public branch contains the [upstream source at 3204369](https://github.com/brocketdesign/cat-cursor/tree/320436985a25f86e9e4518ab54f4dce4d7f83117) and documentation. The changes below are running in a local Windows build. The upstream project has [no declared license](https://github.com/brocketdesign/cat-cursor/issues/9), so publication of the modified source and binaries is on hold. Building this branch gives you the original app.
+## [Download for Windows 10 and 11](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.1/Cat-Cursor-Windows.zip)
 
-## What changed in the local Windows build
+Extract the ZIP and run `Cat Cursor.exe`. This is an unsigned portable build. If another copy is running, quit it from the tray first.
+
+Click the tray icon for controls. For a quieter desktop, try 30% size, keep the pointer visible and turn on game pause. Use the mixer to soften individual sounds.
+
+![Cursor controls in the Russian interface](docs/windows-cursor.png)
+
+## Windows changes
 
 | Area | Behavior |
 | --- | --- |
@@ -21,10 +26,17 @@ A small animated companion follows your pointer. The Windows work in this fork e
 | Games | Pause the overlay, reactions and sounds when a game takes focus. Switch away to resume. The setting is optional. |
 | Language | Russian covers the tray, settings, character names and mixer. |
 
+![Per-effect mixer in Russian](docs/windows-mixer.png)
+
 ## Verification
 
 A clean Windows Release build passed 104 logic checks and 32 game-mode checks. The rendering test exercised all six heroes and verified that all twelve mixer levels survived a settings reload. All six language files passed validation.
 
 Game detection uses foreground-window information. Tests used controlled windows and simulated game identities. Some windowed games may be missed, and a fullscreen app may trigger a pause. Windows particle glows can differ from the macOS rendering.
+## Build from source
+
+On Windows with the .NET SDK and .NET Framework 4.8 Developer Pack, run `dotnet build windows -c Release` from the repository root. Find the executable in `windows/bin/Release/net48/`.
+
+Based on [upstream 3204369](https://github.com/brocketdesign/cat-cursor/tree/3204369). The original project [has no declared license](https://github.com/brocketdesign/cat-cursor/issues/9). This fork adds no license to the original work.
 
 [Original README and build instructions](https://github.com/brocketdesign/cat-cursor/blob/320436985a25f86e9e4518ab54f4dce4d7f83117/README.md)

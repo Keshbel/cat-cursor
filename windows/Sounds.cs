@@ -34,6 +34,22 @@ static class Sounds
     static readonly Dictionary<string, Wave> cache = new Dictionary<string, Wave>();
     static readonly Dictionary<string, DateTime> began = new Dictionary<string, DateTime>();
     static int playing;
+    static volatile bool paused;
+    static int generation;
+    public static bool Paused
+    {
+        get => paused;
+        set
+        {
+            lock (began)
+            {
+                if (paused == value) return;
+                paused = value;
+                if (value) { Interlocked.Increment(ref generation); began.Clear(); }
+            }
+        }
+    }
+    internal static int Playing { get { lock (began) return playing; } }
 
     static Wave Load(string n)
     {
@@ -56,26 +72,31 @@ static class Sounds
     }
     public static void Play(Act a, Animal animal, double volume)
     {
+        if (volume <= 0 || paused) return;
+        int ticket;
         var n = Name(a, animal); if (n == null) return;
         lock (began)    // holding a volume key must not stutter
         {
+            if (paused) return;
+            ticket = generation;
             if (!n.StartsWith("tap") && began.TryGetValue(n, out var t) && (DateTime.UtcNow - t).TotalSeconds < 0.45) return;
             if (playing >= 6) return;
             began[n] = DateTime.UtcNow; playing++;
         }
-        ThreadPool.QueueUserWorkItem(_ => { try { Out(n, volume); } finally { lock (began) playing--; } });      // waking the speakers must never stall the cat
+        ThreadPool.QueueUserWorkItem(_ => { try { Out(n, volume, ticket); } finally { lock (began) playing--; } });      // waking the speakers must never stall the cat
     }
-    static bool Out(string n, double volume)
+    static bool Out(string n, double volume, int ticket)
     {
+        if (ticket != Volatile.Read(ref generation)) return false;
         var w = Load(n); var f = w.f; var s = Array.ConvertAll(w.samples, x => (short)(x * volume));
         if (waveOutOpen(out var h, -1, ref f, IntPtr.Zero, IntPtr.Zero, 0) != 0) return false;      // no speakers
         var pin = GCHandle.Alloc(s, GCHandleType.Pinned); int size = Marshal.SizeOf(typeof(Header)); var hdr = Marshal.AllocHGlobal(size);
         try
         {
             Marshal.StructureToPtr(new Header { data = pin.AddrOfPinnedObject(), length = (uint)s.Length * 2 }, hdr, false);
-            if (waveOutPrepareHeader(h, hdr, size) != 0 || waveOutWrite(h, hdr, size) != 0) return false;
+            if (waveOutPrepareHeader(h, hdr, size) != 0 || ticket != Volatile.Read(ref generation) || waveOutWrite(h, hdr, size) != 0) return false;
             var end = DateTime.UtcNow.AddSeconds((double)s.Length / f.channels / f.rate + 2);
-            while ((((Header)Marshal.PtrToStructure(hdr, typeof(Header))).flags & 1) == 0 && DateTime.UtcNow < end) Thread.Sleep(15);
+            while (ticket == Volatile.Read(ref generation) && (((Header)Marshal.PtrToStructure(hdr, typeof(Header))).flags & 1) == 0 && DateTime.UtcNow < end) Thread.Sleep(15);
             return true;
         }
         finally { waveOutReset(h); waveOutUnprepareHeader(h, hdr, size); waveOutClose(h); pin.Free(); Marshal.FreeHGlobal(hdr); }

@@ -21,9 +21,27 @@ static class Store
 
 sealed class Settings
 {
+    public const int MinSize = 24, MaxSize = 150;
     public string selected = "midnight", language = "", look = "yarn", toy = "yarn";       // no language follows the computer
+    public bool discreet = false, autoGame = true;
     public bool enabled = true, hidePointer = true, showDot = true, hideTyping = true, naps = true, sounds = true;
     public double size = 72, opacity = 1, soundVolume = 0.5;
+    // Publish a new dictionary after each edit: audio and saving run on other threads.
+    public volatile Dictionary<string, double> levels = new Dictionary<string, double>();
+    static string Channel(Act a, Animal animal) => a == Act.meow ? "voice-" + animal : a.ToString();
+    public double Level(Act a, Animal animal)
+    {
+        var snapshot = levels;
+        return snapshot != null && snapshot.TryGetValue(Channel(a,animal), out double v)
+            ? Math.Max(0, Math.Min(1, v)) : 1;
+    }
+    public void SetLevel(Act a, Animal animal, double gain)
+    {
+        var next = levels == null ? new Dictionary<string,double>() : new Dictionary<string,double>(levels);
+        next[Channel(a,animal)] = Math.Max(0, Math.Min(1, gain));
+        levels = next;
+    }
+    public double Volume(Act a, Animal animal) => sounds ? soundVolume * Level(a,animal) : 0;
 }
 
 sealed class Model
@@ -44,7 +62,7 @@ sealed class Model
     {
         var js = new JavaScriptSerializer(); string s = Path.Combine(Store.Folder, "settings.json"), l = Path.Combine(Store.Folder, "styles.json");
         try { if (File.Exists(s)) set = js.Deserialize<Settings>(File.ReadAllText(s)) ?? set; } catch (Exception e) when (e is ArgumentException || e is InvalidOperationException || e is IOException) { }
-        set.size = Math.Max(36, Math.Min(150, set.size)); set.opacity = Math.Max(0.3, Math.Min(1, set.opacity)); set.soundVolume = Math.Max(0.05, Math.Min(1, set.soundVolume));
+        set.size = Math.Max(Settings.MinSize, Math.Min(Settings.MaxSize, set.size)); set.opacity = Math.Max(0.3, Math.Min(1, set.opacity)); set.soundVolume = Math.Max(0, Math.Min(1, set.soundVolume));
         Lang.Use(set.language); Red = set.look != "parts";
         try { if (File.Exists(l)) custom.AddRange(js.Deserialize<List<Dictionary<string, object>>>(File.ReadAllText(l)).Select(Style.FromJson)); }
         catch (Exception e) when (!(e is OutOfMemoryException)) { custom.Clear(); try { File.Copy(l, Path.Combine(Store.Folder, "styles-unreadable-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".json")); } catch (IOException) { } }
@@ -78,7 +96,10 @@ sealed class Model
     public void UsePicture(string file) { string n = NewId() + Path.GetExtension(file); File.Copy(file, Path.Combine(Store.Folder, n)); Edit(s => { s.animal = Animal.picture; s.imageFile = n; }); }
 
     public void Toggle(bool on) { if (set.enabled == on) return; set.enabled = on; SaveSoon(); Toggled?.Invoke(); }
-    public void Sound(Act a) { if (set.sounds) Sounds.Play(a, now.animal, set.soundVolume); }
+    public volatile bool mixing;
+    public void Sound(Act a) => Sound(a, now.animal);
+    public void Sound(Act a, Animal animal) => Sounds.Play(a, animal, set.Volume(a,animal));
+    public void EnableSounds(bool on) { set.sounds = on; SaveSoon(); Changed?.Invoke(); if (on) Sound(Act.meow); }
 
     public void SaveSoon() { if (saving == null) saving = new Timer(_ => Save()); saving.Change(400, Timeout.Infinite); }
     public void Save()
@@ -88,9 +109,12 @@ sealed class Model
     }
 
     const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    // Isolated self-tests must never overwrite the signed-in user's Run value.
+    bool testLogin;
+    static readonly bool isolated = Environment.GetEnvironmentVariable("CATCURSOR_DIR") != null;
     public bool AtLogin
     {
-        get { using (var k = Registry.CurrentUser.OpenSubKey(Run)) return k?.GetValue("Cat Cursor") is string s && s.IndexOf(Program.Exe, StringComparison.OrdinalIgnoreCase) >= 0; }
-        set { using (var k = Registry.CurrentUser.CreateSubKey(Run)) if (value) k.SetValue("Cat Cursor", "\"" + Program.Exe + "\" --background"); else k.DeleteValue("Cat Cursor", false); }
+        get { if (isolated) return testLogin; using (var k = Registry.CurrentUser.OpenSubKey(Run)) return k?.GetValue("Cat Cursor") is string s && s.IndexOf(Program.Exe, StringComparison.OrdinalIgnoreCase) >= 0; }
+        set { if (isolated) { testLogin = value; return; } using (var k = Registry.CurrentUser.CreateSubKey(Run)) if (value) k.SetValue("Cat Cursor", "\"" + Program.Exe + "\" --background"); else k.DeleteValue("Cat Cursor", false); }
     }
 }
