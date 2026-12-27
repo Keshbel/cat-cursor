@@ -17,7 +17,7 @@ Extract the ZIP and run `Cat Cursor.exe`. This is an unsigned portable build. If
 
 Click the tray icon for controls. For a quieter desktop, try 30% size, keep the pointer visible and turn on game pause. Use the mixer to soften individual sounds.
 
-![Cursor controls in the Russian interface](docs/windows-cursor.png)
+![Cursor size, opacity, volume and game pause settings](docs/windows-cursor-en.png)
 
 ## Windows changes
 
@@ -30,7 +30,7 @@ Click the tray icon for controls. For a quieter desktop, try 30% size, keep the 
 | Games | Pause the overlay, reactions and sounds when a game takes focus. Switch away to resume. The setting is optional. |
 | Language | Russian covers the tray, settings, character names and mixer. |
 
-![Per-effect mixer in Russian](docs/windows-mixer.png)
+![Individual volume sliders for clicks, scrolling, purring and falls](docs/windows-mixer-en.png)
 
 ## Verification
 
