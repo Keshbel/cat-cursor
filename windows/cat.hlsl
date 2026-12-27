@@ -137,7 +137,12 @@ float4 shade(float2 at) {
             if (mode == 0) {
                 float2 g = float2(e.x, e.y / lerp(.4, 1.0, open)); float r = length(g);
                 col = lerp(col, u.eye.rgb, cover(r - 1, fw));
-                col = lerp(col, u.pupil.rgb, cover(r - u.p3.y, fw));
+                // e.x folds both eyes onto the same half of the head. Undo the
+                // reflection for the gaze so the two pupils move together.
+                float2 gaze = float2(sign(l) * u.headL.w, u.headU.w);
+                g -= gaze * clamp(1 - u.p3.y, 0, .35);
+                col = lerp(col, u.pupil.rgb, cover(length(g) - u.p3.y, fw));
+                g -= gaze * max(0, .27 - clamp(1 - u.p3.y, 0, .35));
                 float gl = u.p3.y > .8 ? .24 : .15;                              // a glint, on the same side in both eyes
                 col = lerp(col, ((float3)(1)), cover(length(g - float2(-.24, .30)) - gl, fw));
             } else if (mode == 3) {

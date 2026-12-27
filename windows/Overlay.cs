@@ -82,7 +82,9 @@ sealed class Overlay
 
     void Loop()
     {
-        var detect = gameActive ?? new GameMode().Active;
+        var games = new GameMode();
+        Func<bool> detect = () => model.Snoozing || (gameActive != null ? model.set.autoGame && gameActive()
+            : (model.set.autoGame || model.set.exclusions.Length>0) && games.Active(model.set.autoGame,model.set.exclusions));
         bool precise = Native.timeBeginPeriod(1) == 0;
         try { RunOverlay(detect, ref precise); }
         finally
@@ -94,6 +96,8 @@ sealed class Overlay
 
     void RunOverlay(Func<bool> detect, ref bool precise)
     {
+        var life = new DesktopLife();
+        var attention = new Attention();
         using (var trail = new PowerLayer()) using (var win = new Layer(false)) using (var ears = new Ears())
         {
             layerHandle = win.Handle;
@@ -105,7 +109,7 @@ sealed class Overlay
             while (!stop)
             {
                 while (Native.PeekMessage(out var msg, IntPtr.Zero, 0, 0, 1)) { Native.TranslateMessage(ref msg); Native.DispatchMessage(ref msg); }
-                if (model.set.autoGame && (script == null || gameActive != null) && detect())
+                if ((script == null || gameActive != null) && detect())
                 {
                     if (!paused)
                     {
@@ -129,6 +133,7 @@ sealed class Overlay
                     var input = new Native.LASTINPUT { size = 8 }; Native.GetLastInputInfo(ref input); lastInput = input.time;
                     slow = 1; fade = 0;
                     ears.Listen(true); win.Present(at.x, at.y, 0); win.Show(true);
+                    attention = new Attention();
                     Sounds.Paused = false; paused = false;
                 }
                 while (todo.TryDequeue(out var job)) job();
@@ -163,21 +168,25 @@ sealed class Overlay
 
                 double k = model.set.size / 100; follower.size = k; follower.allowSleep = model.set.naps; follower.toy = Toys.Read(model.set.toy);
                 bool discreet = script == null && model.set.discreet && !model.set.hidePointer;
-                var was = follower.pos; follower.step(dt, m);
-                if (script == null && !model.mixing && follower.cue is Act cue) model.Sound(cue);
+                var was = follower.pos;
+                bool detached = script == null && life.Step(dt,m,S,follower,model.set,model.Current);
+                if (script != null) follower.step(dt,m);
+                double attentionAlpha = script == null ? attention.Step(dt,model.set,m,typed && !deaf,menu,known ? ci.cursor : IntPtr.Zero) : 1;
+                if (script == null && !detached && !attention.Focused && !model.mixing && follower.cue is Act cue) model.Sound(cue);
                 if (follower.idle < 0.05 || deaf || !model.set.hideTyping || !discreet && follower.calm > 30 && follower.anim.act == Act.play) typing = false;     // long over: come back and play
 
                 // The arrow becomes the dot. Asked again now and then, because Windows reloads its pointers when the theme changes.
-                string want = script != null || !model.set.hidePointer || away ? "own" : (model.set.showDot && !typing ? "dot" : "none") + S;
+                string want = script != null || !model.set.hidePointer || away || detached || attentionAlpha < 1 ? "own" : (model.set.showDot && !typing ? "dot" : "none") + S;
                 if (want != pointer || raise > 2) { if (want == "own") SystemPointer.Restore(); else SystemPointer.Replace(want.StartsWith("dot"), S); pointer = want; }
                 if (raise > 2) raise = 0;
 
-                double target = typing || away ? 0 : discreet && follower.idle > 2.5 ? 0.32 : 1;
+                double target = away || typing && !detached ? 0 : detached ? (attention.Focused ? 0 : 1) : Math.Min(attentionAlpha, discreet && follower.idle > 2.5 ? 0.32 : 1);
                 fade += (target - fade) * (1 - Math.Exp(-10 * dt));
                 double z = S * k * follower.shrink, x0 = follower.pos.x * S - Rig.OriginX * z, y0 = -follower.pos.y * S + Rig.OriginY * z;
                 int left = (int)Math.Floor(x0), bottom = (int)Math.Ceiling(y0), w = (int)Math.Ceiling(Rig.CanvasW * z) + 1, h = (int)Math.Ceiling(Rig.CanvasH * z) + 1;
                 var style = model.Current;
-                if (trail.Step(dt, style, follower, S, fade * model.set.opacity, fade < 0.5)) win.Raise();
+                if (detached) trail.Reset();
+                else if (trail.Step(dt, style, follower, S, fade * model.set.opacity, fade < 0.5,model.set)) win.Raise();
                 if (fade > 0.01 || script != null)
                 {
                     var c = win.Canvas(w, h); Still.Live(c, follower.anim, style, (float)z, (float)((left - x0) / z), (float)((y0 - bottom) / z));
@@ -191,7 +200,12 @@ sealed class Overlay
                 if (script != null) Thread.Sleep(8);
                 else if (follower.anim.act == Act.sleep && follower.idle > 45 || fade < 0.01) Thread.Sleep(55);
                 else if (quiet) Thread.Sleep(26);
-                else if (Native.DwmFlush() != 0) Thread.Sleep(15);
+                else if (model.set.fps == 0 && Native.DwmFlush() != 0) Thread.Sleep(15);
+                int fps = model.set.fps;
+                if (script == null && fps > 0) {
+                    int wait = (int)Math.Ceiling(1000.0/fps - (clock.Elapsed.TotalSeconds-now)*1000);
+                    if (wait>0) Thread.Sleep(wait);
+                }
             }
             yarn.Remove();
         }

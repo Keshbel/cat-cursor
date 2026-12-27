@@ -13,10 +13,11 @@ sealed class PowerLayer : IDisposable
     void Hide() { if (Visible) layer.Show(false); Visible = false; }
 
     // True when the foreground character needs to be brought back above the trail.
-    public bool Step(double dt, Style s, Follower f, double scale, double alpha, bool quiet)
+    public bool Step(double dt, Style s, Follower f, double scale, double alpha, bool quiet, Settings options = null)
     {
         double k = f.size * f.shrink;
-        powers.Step(dt, s, f.pos, k, f.anim.act, f.cue, f.tapPoint ?? Paw(f.pos, f.anim.heading, k), quiet: quiet);
+        powers.Step(dt, s, f.pos, k, f.anim.act, f.cue, f.tapPoint ?? Paw(f.pos, f.anim.heading, k), quiet: quiet, options: options);
+        alpha *= options?.effectOpacity ?? 1;
         if (powers.Empty || alpha < 0.01) { Hide(); return false; }
         var bounds = powers.Bounds;
         // Round sizes to reduce bitmap churn. Bound memory across multi-monitor jumps.

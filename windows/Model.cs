@@ -19,15 +19,14 @@ static class Store
     }
 }
 
-sealed class Settings
+sealed class Settings : Preferences
 {
     public const int MinSize = 24, MaxSize = 150;
-    public string selected = "midnight", language = "", look = "yarn", toy = "yarn";       // no language follows the computer
-    public bool discreet = false, autoGame = true;
-    public bool enabled = true, hidePointer = true, showDot = true, hideTyping = true, naps = true, sounds = true;
-    public double size = 72, opacity = 1, soundVolume = 0.5;
-    // Publish a new dictionary after each edit: audio and saving run on other threads.
-    public volatile Dictionary<string, double> levels = new Dictionary<string, double>();
+    public string language = "", look = "yarn", lastDay = "";
+    public bool enabled = true, daily, autoUpdate;
+    public int profile, pauseMinutes = 15;
+    public volatile string[] exclusions = Array.Empty<string>();
+    public Dictionary<string,Preferences> profiles = new Dictionary<string,Preferences>();
     static string Channel(Act a, Animal animal) => a == Act.meow ? "voice-" + animal : a.ToString();
     public double Level(Act a, Animal animal)
     {
@@ -44,7 +43,7 @@ sealed class Settings
     public double Volume(Act a, Animal animal) => sounds ? soundVolume * Level(a,animal) : 0;
 }
 
-sealed class Model
+sealed partial class Model
 {
     public Settings set = new Settings();
     /// The chosen design, for drawings that don't know the model.
@@ -62,7 +61,10 @@ sealed class Model
     {
         var js = new JavaScriptSerializer(); string s = Path.Combine(Store.Folder, "settings.json"), l = Path.Combine(Store.Folder, "styles.json");
         try { if (File.Exists(s)) set = js.Deserialize<Settings>(File.ReadAllText(s)) ?? set; } catch (Exception e) when (e is ArgumentException || e is InvalidOperationException || e is IOException) { }
-        set.size = Math.Max(Settings.MinSize, Math.Min(Settings.MaxSize, set.size)); set.opacity = Math.Max(0.3, Math.Min(1, set.opacity)); set.soundVolume = Math.Max(0, Math.Min(1, set.soundVolume));
+        set.Normalize();
+        set.exclusions ??= Array.Empty<string>();
+        if (set.pauseMinutes != 5 && set.pauseMinutes != 15 && set.pauseMinutes != 30) set.pauseMinutes = 15;
+        if (set.profile < 0 || set.profile > 3) set.profile = 0;
         Lang.Use(set.language); Red = set.look != "parts";
         try { if (File.Exists(l)) custom.AddRange(js.Deserialize<List<Dictionary<string, object>>>(File.ReadAllText(l)).Select(Style.FromJson)); }
         catch (Exception e) when (!(e is OutOfMemoryException)) { custom.Clear(); try { File.Copy(l, Path.Combine(Store.Folder, "styles-unreadable-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".json")); } catch (IOException) { } }

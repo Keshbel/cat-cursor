@@ -66,6 +66,7 @@ struct Pose
 /// Turns "what the cat is doing" into a pose, blending smoothly between moves.
 sealed class Animator
 {
+    public readonly IdleShowcase idleLife = new IdleShowcase();
     public Act act = Act.idle;
     public float t, time;
     public Pose pose = Pose.Rest;
@@ -246,6 +247,7 @@ sealed class Animator
             if (time > blinkAt) { p.eyeOpen = 0; }
             if (time > twitchAt) { p.earBack += 0.3f; }
         }
+        if (act == Act.idle || act == Act.sit) idleLife.PoseGoal(ref p);
         return p;
     }
 

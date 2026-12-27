@@ -97,7 +97,11 @@ sealed class GameMode
                origin.x + r.r >= info.all.r && origin.y + r.b >= info.all.b;
     }
 
-    public bool Active()
+    string currentFile;
+    string[] lastRules;
+    bool lastAuto;
+    public bool Active() => Active(true,Array.Empty<string>());
+    public bool Active(bool auto,string[] rules)
     {
         var hwnd = foreground();
         if (hwnd == IntPtr.Zero) return cached;
@@ -108,11 +112,15 @@ sealed class GameMode
             last = hwnd; lastPid = pid;
             var cls = new StringBuilder(256);
             GetClassName(hwnd, cls, cls.Capacity);
-            var result = Classify(image(hwnd, pid), cls.ToString());
+            string path = image(hwnd,pid);
+            currentFile = Path.GetFileName(path);
+            var result = Classify(path, cls.ToString());
             excluded = result == false; game = result == true;
         }
-        else if (unchecked((uint)(now - checkedAt)) < 180) return cached;
+        else if (lastRules == rules && lastAuto == auto && unchecked((uint)(now - checkedAt)) < 180) return cached;
         checkedAt = now;
-        return cached = !IsIconic(hwnd) && !excluded && (game || exclusive() || CoversMonitor(hwnd));
+        lastRules = rules; lastAuto = auto;
+        bool listed = Array.Exists(rules,x=>string.Equals(x,currentFile,StringComparison.OrdinalIgnoreCase));
+        return cached = !IsIconic(hwnd) && (listed || auto && !excluded && (game || exclusive() || CoversMonitor(hwnd)));
     }
 }

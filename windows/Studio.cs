@@ -22,7 +22,7 @@ using TextBox = System.Windows.Controls.TextBox;
 using Skin = global::Style;
 
 /// The window where you pick, change and make characters.
-sealed class Studio : Window
+sealed partial class Studio : Window
 {
     Brush Gold => Toy.B(Toy.Accent(model)); Brush Page => Toy.B(Toy.Page(model)); Brush Card => Toy.B(Toy.Card(model)); Brush Soft => Toy.B(Toy.Soft(model)); Brush Dark => Toy.B("111111"); Brush Ink => Toy.B(Toy.Ink(model));
     static Brush B(string hex) { var c = Skin.Rgb(hex); var b = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)); b.Freeze(); return b; }
@@ -194,23 +194,25 @@ sealed class Studio : Window
     }
     int mixer;
     public void ShowMixer() => OpenMixer(1);
-    void OpenMixer(int section) { mixer = section; form = ""; Fill(); panel.ScrollToTop(); }
-    void Tab(int i) { mixer = 0; tab = i; form = ""; Fill(); panel.ScrollToTop(); }
+    void OpenMixer(int section) { if (mixer==4 && section!=4) Play(Act.idle); if(section!=4) previewHero=null; mixer = section; form = ""; Fill(); panel.ScrollToTop(); }
+    void Tab(int i) { if(mixer==4) Play(Act.idle); previewHero=null; mixer = 0; tab = i; form = ""; Fill(); panel.ScrollToTop(); }
 
     void Tick(object o, EventArgs e)
     {
         if (Sounds.Paused) return;
-        var now = ((RenderingEventArgs)e).RenderingTime; if (now == last || WindowState == WindowState.Minimized) return;
+        var now = ((RenderingEventArgs)e).RenderingTime; if ((model.set.fps > 0 && last != TimeSpan.Zero && (now-last).TotalSeconds < .97/model.set.fps) || now == last || WindowState == WindowState.Minimized) return;
         float dt = last == TimeSpan.Zero ? 1 / 60f : M.clamp((float)(now - last).TotalSeconds, 0.001f, 0.05f); last = now;
         anim.gait = act == Act.run ? 2.7f : 1.5f; anim.step(dt);
         if (act.Duration() != null && anim.finished) Play(Act.idle);
         double z = 436 / 240.0 * VisualTreeHelper.GetDpi(this).DpiScaleX; int w = (int)(240 * z), h = (int)(220 * z);
         if (canvas == null || canvas.w != w) { canvas?.Dispose(); canvas = new Surface(w, h); frame = new WriteableBitmap(w, h, 96, 96, PixelFormats.Pbgra32, null); stage.Source = frame; }
-        Still.Live(canvas, anim, model.Current, (float)z, 0, 0, bones);
+        var actor = mixer == 4 && previewHero != null ? previewHero : model.Current;
+        Still.Live(canvas, anim, actor, (float)z, 0, 0, bones);
         double heading = anim.heading, speed = anim.act == Act.run ? 420 : 0;
         var feet = new P2(Rig.OriginX, Rig.OriginY);
         var drift = new P2(-Math.Cos(heading) * speed, -Math.Sin(heading) * speed * 0.42);
-        powers.Step(dt, model.Current, feet, 1, anim.act, previewCue, PowerLayer.Paw(feet, heading, 1), drift);
+        trails.Opacity = model.set.effectOpacity;
+        powers.Step(dt, actor, feet, 1, anim.act, previewCue, PowerLayer.Paw(feet, heading, 1), drift,options:model.set);
         previewCue = null;
         if (!powers.Empty)
         {
@@ -265,7 +267,7 @@ sealed class Studio : Window
                 var c = new StackPanel { Width = 78 }; c.Children.Add(new Image { Source = Thumb(x), Width = 72, Height = 72 });
                 c.Children.Add(new TextBlock { Text = x.Title, FontSize = 11.5, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = x.id == s.id ? FontWeights.Bold : FontWeights.Normal, Foreground = x.id == s.id ? Ink : Dark });
                 var b = new Button { Content = c, Style = (System.Windows.Style)Look["tile"], Margin = new Thickness(0, 0, 8, 0), Background = x.id == s.id ? Gold : Card }; AutomationProperties.SetName(b, x.Title);
-                string id = x.id; b.Click += (o, e) => model.Select(id); gallery.Children.Add(b); if (x.id == s.id) on = b;
+                string id = x.id; b.Click += (o, e) => { if (mixer == 4) { previewHero=null; form=""; } model.Select(id); }; gallery.Children.Add(b); if (x.id == s.id) on = b;
             }
             on?.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { if (on.IsDescendantOf(shelf)) on.BringIntoView(); }));
         }
@@ -285,12 +287,13 @@ sealed class Studio : Window
         bool pic = s.animal == Animal.picture; int open = pic && tab > 0 && tab < 4 ? 0 : tab; card.Background = Toy.B(Toy.Card(model));
         for (int i = 0; i < tabs.Length; i++) { var b = (Border)tabs[i].Content; b.Background = Toy.B(i == open ? Toy.Accent(model) : Toy.Card(model)); b.Child.InvalidateVisual(); tabs[i].Visibility = pic && i > 0 && i < 4 ? Visibility.Collapsed : Visibility.Visible; AutomationProperties.SetName(tabs[i], L(Names[i, 0])); AutomationProperties.SetItemStatus(tabs[i], i == open ? L("state.on") : ""); }
         model.mixing = open == 5 && mixer != 0 && IsActive;
-        string need = open == 5 ? $"cursor {model.set.look} {mixer} {model.set.sounds}" : $"{open} {model.set.look} {s.animal} {s.pattern == Pattern.solid} {s.accessory == Accessory.none} {s.hero == Power.none}";
+        string need = open == 5 ? $"cursor {model.set.look} {mixer} {model.set.sounds} {model.set.profile}" : $"{open} {model.set.look} {s.animal} {s.pattern == Pattern.solid} {s.accessory == Accessory.none} {s.hero == Power.none}";
         if (need != form)
         {
             string was = Keyboard.FocusedElement is FrameworkElement k && side.IsAncestorOf(k) ? AutomationProperties.GetName(k) : ""; form = need; side.Children.Clear(); updates.Clear();
             side.Children.Add(new TextBlock { Text = L(Names[open, 0]), FontSize = 15, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 10) });
-            if (open == 5 && mixer != 0) MixerForm();
+            if (open == 5 && mixer >= 3) CompanionPage();
+            else if (open == 5 && mixer != 0) MixerForm();
             else if (open == 5) CursorForm(); else StyleForm(s, open);
             if (was != "") Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => Inside(side).FirstOrDefault(x => x.Focusable && AutomationProperties.GetName(x) == was)?.Focus()));
         }
@@ -356,7 +359,7 @@ sealed class Studio : Window
         updates.Add(s => { ring.InvalidateVisual(); foreach (var d in dots) { d.Item2.InvalidateVisual(); AutomationProperties.SetItemStatus(d.Item1, string.Equals(get(s), d.Item3, StringComparison.OrdinalIgnoreCase) ? L("state.on") : ""); } }); Row(t, line);
     }
     static Brush Hue(int h) { double x = 1 - Math.Abs(h / 60.0 % 2 - 1); byte A(double v) => (byte)(255 * v); var c = h < 60 ? Color.FromRgb(255, A(x), 0) : h < 120 ? Color.FromRgb(A(x), 255, 0) : h < 180 ? Color.FromRgb(0, 255, A(x)) : h < 240 ? Color.FromRgb(0, A(x), 255) : h < 300 ? Color.FromRgb(A(x), 0, 255) : Color.FromRgb(255, 0, A(x)); return new SolidColorBrush(c); }
-    sealed class Owner : System.Windows.Forms.IWin32Window { readonly Window w; public Owner(Window w) { this.w = w; } public IntPtr Handle => new System.Windows.Interop.WindowInteropHelper(w).Handle; }
+    new sealed class Owner : System.Windows.Forms.IWin32Window { readonly Window w; public Owner(Window w) { this.w = w; } public IntPtr Handle => new System.Windows.Interop.WindowInteropHelper(w).Handle; }
     PlaySwitch Check(string t, Func<bool> get, Action<bool> put)
     {
         var b = new PlaySwitch(model, t) { Margin = new Thickness(0, 0, 0, 7) }; b.Click += (o, e) => put(b.IsChecked == true);
@@ -491,6 +494,7 @@ sealed class Studio : Window
         var c = model.set; PlaySwitch dot = null;
         PlaySlider Level(string t, string bit, double lo, double hi, Func<double> get, Action<double> put) => Slide(t, bit, lo, hi, s => get(), v => { put(v); model.SaveSoon(); });
         void Line() => side.Children.Add(new Border { Height = 1, Background = Toy.B("000000", 0.1), Margin = new Thickness(0, 4, 0, 12) });
+        Navigation();
         Level(L("cursor.size"), "size", Settings.MinSize, Settings.MaxSize, () => c.size, v => c.size = v); Level(L("cursor.opacity"), "opacity", 0.3, 1, () => c.opacity, v => c.opacity = v); Line();
         Check(L("cursor.sounds"), () => c.sounds, model.EnableSounds);
         Level(L("cursor.volume"), "volume", 0, 1, () => c.soundVolume, v => { c.soundVolume = v; model.Sound(Act.meow); });

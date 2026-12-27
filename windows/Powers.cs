@@ -37,6 +37,7 @@ sealed class Powers
     readonly (P2 p, double fade)[] path = new (P2, double)[62];
     static readonly int[] heights = { 50, 34, 20, 8 };
     Power kind;
+    double strength = 1;
     double clock, owed, nextIdle = 1.5, strandAt = -1;
     Color main, second;
     int trailBolts;
@@ -53,9 +54,13 @@ sealed class Powers
         owed = 0; strandAt = -1; trailBolts = 0;
     }
 
-    public void Step(double dt, Style s, P2 feet, double k, Act act, Act? cue, P2 paw, P2 drift = default, bool quiet = false)
+    public void Step(double dt, Style s, P2 feet, double k, Act act, Act? cue, P2 paw, P2 drift = default, bool quiet = false, Settings options = null)
     {
         var power = s.animal == Animal.picture ? Power.none : s.hero;
+        strength = options?.Strength(power) ?? 1;
+        if (strength <= 0 || options?.effectOpacity == 0) { Clear(); return; }
+        k *= options?.effectSize ?? 1;
+        if (options?.trails == false) trail.Clear();
         if (kind != power || k <= 0) { Clear(); kind = power; }
         clock += dt;
         if (kind == Power.none || k <= 0) return;
@@ -98,12 +103,12 @@ sealed class Powers
         {
             var last = trail.Count == 0 ? feet : trail[trail.Count-1].p;
             double dx = feet.x-last.x, dy = feet.y-last.y, dist = M.hypot(dx, dy);
-            bool fast = act == Act.run || (act == Act.drag || act == Act.walk) && dist / Max(.001, dt) / k > 170;
+            bool fast = options?.trails != false && (act == Act.run || (act == Act.drag || act == Act.walk) && dist / Max(.001, dt) / k > 170);
             if (trail.Count == 128) trail.RemoveAt(0);
             trail.Add((feet, clock, fast));
             if (fast && kind != Power.lightning && dist < 600)
             {
-                owed += Min(16, dist/k/(kind == Power.fire ? 3.2 : kind == Power.shadow ? 4.5 : 6) + .25);
+                owed += strength * Min(16, dist/k/(kind == Power.fire ? 3.2 : kind == Power.shadow ? 4.5 : 6) + .25);
                 while (owed >= 1)
                 {
                     owed--;
@@ -117,7 +122,7 @@ sealed class Powers
             if (cue == Act.meow || cue == Act.fall) Burst(body, k, 1.3, feet.y);
             if ((act == Act.idle || act == Act.sit) && clock > nextIdle)
             {
-                nextIdle = clock + R(.35,1.1);
+                nextIdle = clock + R(.35,1.1)/strength;
                 double side = R(0,1) < .5 ? 1 : -1;
                 var p = Offset(body, side*R(16,34), R(-18,26), k);
                 switch (kind)
@@ -178,7 +183,7 @@ sealed class Powers
 
     void Burst(P2 p, double k, double big, double floor)
     {
-        int count = (int)(big * (kind switch { Power.lightning => 7, Power.fire => 16, Power.ice => 8, Power.quake => 9, _ => 12 }));
+        int count = (int)Ceiling(strength * big * (kind switch { Power.lightning => 7, Power.fire => 16, Power.ice => 8, Power.quake => 9, _ => 12 }));
         double off = R(0,6), iceOff = R(0,6);
         if (kind == Power.lightning) Add(Shape.Ring,p,k,0,0,.22,6,130*big,main);
         if (kind == Power.quake)
@@ -270,7 +275,7 @@ sealed class Powers
             }
             carry -= len;
         }
-        for (int n = 0; n < 4; n++)
+        for (int n = 0; n < Ceiling(4*strength); n++)
         {
             P2 At(int i)
             {

@@ -27,6 +27,7 @@ static class Program
         {
             if (After("--sheet") is string sheet) { Still.Sheet(sheet); Toys.Sheet(Path.ChangeExtension(sheet, null) + "-toys.png"); return 0; }
             if (After("--icon") is string icon) { Still.Ico(Style.Builtins[0], icon); return 0; }
+            if (After("--companiontest") is string qa) { CompanionTest.Run(qa); return 0; }
             if (After("--gametest") is string report) { GameModeTest.Run(report); return 0; }
             if (After("--herotest") is string heroes) { HeroTest.Run(heroes); return 0; }
             if (After("--logictest") is string log) return SelfTest.Logic(log) ? 0 : 1;
@@ -54,7 +55,12 @@ static class Program
             var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
             var model = new Model(); var overlay = new Overlay(model); tray = new Tray(model, overlay, app);
             model.Toggled += () => { if (model.set.enabled) overlay.Start(); else overlay.Stop(); };
+            model.Daily(DateTime.Today);
+            var daily = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+            daily.Tick += (s,e) => model.Daily(DateTime.Today); daily.Start();
             if (model.set.enabled) overlay.Start();
+            if(model.set.autoUpdate && Environment.GetEnvironmentVariable("CATCURSOR_DIR")==null)
+                app.Dispatcher.BeginInvoke(new Action(()=>Extras.AutoUpdate(model)));
             if (!args.Contains("--background")) tray.OpenStudio();
             app.SessionEnding += (o, e) => { overlay.Stop(); model.Save(); };
             var wait = ThreadPool.RegisterWaitForSingleObject(show, (o, t) => app.Dispatcher.BeginInvoke(new Action(tray.OpenStudio)), null, -1, false);
@@ -86,16 +92,21 @@ sealed class Tray : NativeWindow, IDisposable
 {
     readonly Model model; readonly Overlay overlay; readonly System.Windows.Application app; readonly NotifyIcon icon; Studio studio; string drawn; IntPtr handle;
 
+    readonly bool pauseKey;
     public Tray(Model m, Overlay o, System.Windows.Application a)
     {
         model = m; overlay = o; app = a; CreateHandle(new CreateParams());
         Native.RegisterHotKey(Handle, 1, 0x4000 | 1 | 2 | 4, 'C');       // Ctrl + Alt + Shift + C
+        pauseKey = Native.RegisterHotKey(Handle,2,0x4000 | 1 | 2 | 4,'P');
         icon = new NotifyIcon { Text = "Cat Cursor", ContextMenuStrip = new ContextMenuStrip { ImageScalingSize = new Size(28, 28) } };
         icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenStudio(); };
         icon.ContextMenuStrip.Opening += (s, e) => { Fill(icon.ContextMenuStrip.Items); e.Cancel = false; };
         Fill(icon.ContextMenuStrip.Items); Draw(); icon.Visible = true; model.Changed += Draw;
     }
-    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) model.Toggle(!model.set.enabled); base.WndProc(ref m); }
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) {
+        if (m.WParam.ToInt32()==2) model.Snooze(model.Snoozing ? 0 : model.set.pauseMinutes);
+        else { model.Snooze(0); model.Toggle(!model.set.enabled); }
+    } base.WndProc(ref m); }
 
     /// The icon follows the chosen style.
     void Draw()
@@ -108,6 +119,15 @@ sealed class Tray : NativeWindow, IDisposable
         void Add(string t, Action a, bool on = false, string keys = null, bool ok = true) => l.Add(new ToolStripMenuItem(t, null, (s, e) => a()) { Checked = on, ShortcutKeyDisplayString = keys, Enabled = ok });
         l.Clear();
         Add(Lang.L(model.set.enabled ? "menu.off" : "menu.on"), () => model.Toggle(!model.set.enabled), false, "Ctrl+Alt+Shift+C"); l.Add(new ToolStripSeparator());
+        string T(string ru,string en) => Lang.Now.code=="ru" ? ru : en;
+        var pause = new ToolStripMenuItem(model.Snoozing ? T("Возобновить","Resume") : T("Пауза","Pause"));
+        if(model.Snoozing) pause.Click += (o,e)=>model.Snooze(0);
+        else foreach(int minutes in new[]{5,15,30}) pause.DropDownItems.Add(new ToolStripMenuItem(minutes+T(" мин"," min"),null,(o,e)=>{ model.set.pauseMinutes=minutes; model.SaveSoon(); model.Snooze(minutes); }));
+        if (pauseKey) pause.ShortcutKeyDisplayString="Ctrl+Alt+Shift+P";
+        pause.Enabled=model.set.enabled; l.Add(pause);
+        var profiles = new ToolStripMenuItem(T("Профиль","Profile"));
+        foreach(int i in Enumerable.Range(0,4)) profiles.DropDownItems.Add(new ToolStripMenuItem(Studio.ProfileName(i),null,(o,e)=>model.Profile(i)){Checked=i==model.set.profile});
+        l.Add(profiles);
         var styles = new ToolStripMenuItem(Lang.L("menu.style")); ((ToolStripDropDownMenu)styles.DropDown).ImageScalingSize = new Size(28, 28);
         foreach (var s in model.All) { string id = s.id; styles.DropDownItems.Add(new ToolStripMenuItem(s.Title.Replace("&", "&&"), Studio.ThumbPicture(s, 56), (o, e) => model.Select(id)) { Checked = id == model.Current.id }); }
         l.Add(styles);
@@ -123,5 +143,5 @@ sealed class Tray : NativeWindow, IDisposable
         if (studio.WindowState == System.Windows.WindowState.Minimized) studio.WindowState = System.Windows.WindowState.Normal;
         studio.Show(); studio.Activate();
     }
-    public void Dispose() { Native.UnregisterHotKey(Handle, 1); icon.Visible = false; icon.Dispose(); DestroyHandle(); }
+    public void Dispose() { Native.UnregisterHotKey(Handle, 1); if(pauseKey) Native.UnregisterHotKey(Handle,2); icon.Visible = false; icon.Dispose(); DestroyHandle(); }
 }

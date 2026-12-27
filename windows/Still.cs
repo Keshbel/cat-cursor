@@ -14,10 +14,20 @@ static class Still
     public static void Live(Surface to, Animator a, Style s, float scale, float ox = 0, float oy = 0, bool bones = false)
     {
         bool pic = s.animal == Animal.picture;
-        var f = Rig.Build(a.pose, s, a.heading + a.spin, a.eyes, a.act == Act.loading ? M.frac(a.time * 1.1f) : -1, a.time, wind: a.wind);
+        var life = a.idleLife;
+        var f = Rig.Build(a.pose, s, a.heading + a.spin + life.Turn, a.eyes, a.act == Act.loading ? M.frac(a.time * 1.1f) : -1, a.time, wind: a.wind);
+        // Unused components of the face axes carry the gaze in eye-local units.
+        f.u.headL.w = life.Gaze.x;
+        f.u.headU.w = life.Gaze.y;
         if (pic) to.Clear(); else Renderer.Shared.Draw(f, to, scale, ox, oy);
-        if (!pic && !bones && !Effects.Active(a)) return;
-        using (var g = Graphics.FromImage(to.bmp)) { Effects.Setup(g, to.h, scale, ox, oy); if (pic) Sticker.Draw(g, a, s); Effects.Draw(g, a, f, s, bones && !pic); }
+        if (!pic && !bones && !life.Honey && !Effects.Active(a)) return;
+        using (var g = Graphics.FromImage(to.bmp))
+        {
+            Effects.Setup(g, to.h, scale, ox, oy);
+            if (pic) Sticker.Draw(g, a, s);
+            if (life.Honey) life.DrawHoney(g, f.paw);
+            Effects.Draw(g, a, f, s, bones && !pic);
+        }
     }
 
     public static Bitmap Image(Style s, Act act = Act.idle, float t = 0, float heading = -2.3f, float scale = 2, RectangleF? crop = null, float shadow = 1, bool bones = false, Func<Pose, Pose> tweak = null)

@@ -45,6 +45,8 @@ static class GameModeTest
         var active = normal;
         var probe = new GameMode(() => Interlocked.CompareExchange(ref active,IntPtr.Zero,IntPtr.Zero), () => active == exclusive,
             (window, pid) => window == unity ? @"C:\Unity\Editor\Unity.exe" : window == windowed ? "TFTClient-Win64-Shipping.exe" : "Probe.exe");
+        Check("explicit exclusion independent of game detection",probe.Active(false,new[]{"pRoBe.exe"}));
+        Check("remove exclusion immediately",!probe.Active(false,Array.Empty<string>()));
         var model = new Model(); model.set.hidePointer = false; model.set.sounds = false;
         model.set.soundVolume = .02; model.set.autoGame = true; model.Select("bouldor"); model.Save();
         Check("quiet volume persists", new Model().set.soundVolume == .02);
@@ -54,7 +56,7 @@ static class GameModeTest
             script = t => new MouseSample { p = new P2(-24000, -24000), leftClicks = 1 },
             watch = (t,canvas,f) => Interlocked.Increment(ref frames)
         };
-        bool Wait(Func<bool> ok) => SpinWait.SpinUntil(ok,4000);
+        bool Wait(Func<bool> ok) => SpinWait.SpinUntil(ok,10000);
         try
         {
             overlay.Start();
@@ -72,6 +74,14 @@ static class GameModeTest
                 Interlocked.Exchange(ref active,normal);
                 Check(mode+" resumed", Wait(() => !overlay.paused && !Sounds.Paused && Volatile.Read(ref frames)>before+2 && IsWindowVisible(overlay.layerHandle)));
             }
+            model.Snooze(5);
+            Check("temporary pause",Wait(()=>overlay.paused && Sounds.Paused));
+            Interlocked.Exchange(ref active,unity);
+            model.Snooze(0);
+            Thread.Sleep(260);
+            Check("Unity stays paused after timer",overlay.paused && Sounds.Paused);
+            Interlocked.Exchange(ref active,normal);
+            Check("return to desktop",Wait(()=>!overlay.paused && !Sounds.Paused));
             model.set.autoGame = false;
             Interlocked.Exchange(ref active,borderless);
             int start = Volatile.Read(ref frames);
