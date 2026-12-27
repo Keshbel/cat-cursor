@@ -191,7 +191,6 @@ sealed class Overlay
                 double k = model.set.size / 100; follower.size = k; follower.allowSleep = model.set.naps; follower.toy = model.set.ToyFor(model.Current.animal);
                 follower.reactions = model.set;
                 bool discreet = script == null && model.set.discreet && (!model.set.hidePointer || model.set.keepClear);
-                var was = follower.pos;
                 bool detached = script == null && life.Step(dt,m,S,follower,model.set,model.Current);
                 if (script != null) follower.step(dt,m);
                 double attentionAlpha = script == null ? attention.Step(dt,model.set,m,typed && !deaf,menu,known ? ci.cursor : IntPtr.Zero) : 1;
@@ -213,43 +212,34 @@ sealed class Overlay
                 long renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (detached) trail.Reset();
                 else if (trail.Step(dt, style, follower, S, fade * model.set.opacity, fade < 0.5,model.set)) win.Raise();
-                bool quiet = follower.idle > 1.5 && M.hypot(follower.pos.x - was.x, follower.pos.y - was.y) < 0.05 && !trail.Visible && !yarn.Moving && follower.anim.act != Act.play;
                 if (script == null) friends.Step(dt, at, S, follower, model.set, style, detached, fade * model.set.opacity, yarn);
                 int fps = FramePacer.Rate(cap, follower.idle, detached || trail.Visible || yarn.Moving ||
                     m.left || m.right || m.other || follower.anim.act != Act.idle && follower.anim.act != Act.sit && follower.anim.act != Act.sleep);
-                bool still = quiet && !m.left && !m.right && Math.Abs(target - fade) < .005 &&
-                    (follower.anim.act == Act.sleep || follower.anim.act == Act.sit || follower.anim.act == Act.idle);
                 if (fade <= .01 && script == null)
                 {
                     if (!blank) win.Present(left, bottom - h, 0);
                     blank = true;
                 }
-                else if (script != null || !still || blank || now >= nextDraw)
+                else
                 {
                     blank = false;
-                    // Reduce GPU readbacks only on an idle character. A moving or
-                    // reacting pet immediately goes back to the configured rate.
-                    nextDraw = now + (follower.anim.act == Act.sleep ? .15 :
-                        saving ? .12 : detached || follower.idle < 3 ? .042 : .083);
                     var c = win.Canvas(w, h); Still.Live(c, follower.anim, style, (float)z, (float)((left - x0) / z), (float)((y0 - bottom) / z));
                     win.Present(left, bottom - h, fade * model.set.opacity); RuntimeStats.Frame(renderStart, fps); watch?.Invoke(scripted, c, follower);
                 }
 
                 yarn.Step(dt, at, m.left, S); HasYarn = yarn.Present;
 
-                // Keep sampling input between idle renders. Never throttle scripted tests.
                 if (script != null) Thread.Sleep(8);
-                else if (still || fade < 0.01)
+                else if (blank) { nextDraw = 0; Rest(80); }
+                else if (fps == 0) { nextDraw = 0; if (Native.DwmFlush() != 0) Thread.Sleep(15); }
+                else
                 {
-                    Rest(fade < .01 || follower.anim.act == Act.sleep ? 80u : 47u);
-                    continue;
-                }
-                else if (quiet && (fps == 0 || fps > 38)) { Rest(26); continue; }
-                else if (fps == 0 && Native.DwmFlush() != 0) Thread.Sleep(15);
-
-                if (script == null && fps > 0) {
-                    int wait = (int)Math.Ceiling(1000.0/fps - (clock.Elapsed.TotalSeconds-now)*1000);
-                    if (wait>0) { if (fps != cap) Rest((uint)wait); else Thread.Sleep(wait); }
+                    // Carry fractional milliseconds across frames without catching up after stalls.
+                    double period = 1d / fps;
+                    if (nextDraw < now - period || nextDraw > now + period) nextDraw = now;
+                    nextDraw += period;
+                    int wait = (int)Math.Round((nextDraw - clock.Elapsed.TotalSeconds)*1000);
+                    if (wait > 0) Thread.Sleep(wait);
                 }
             }
             yarn.Remove();

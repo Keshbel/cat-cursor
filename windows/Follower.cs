@@ -33,7 +33,7 @@ sealed class Follower
     public Act? cue;                    // set for the one frame where a move with a sound begins
     public P2? tapPoint { get; private set; }
     P2? last, trail, downAt;            // trail: dragged behind the pointer like a leash, so the cat faces where it is going
-    double velocity, scrollIdle = 9, dirX, runX, runStart, clock, cooldown, nextStretch = 14;
+    double lastFast = -10, velocity, scrollIdle = 9, dirX, runX, runStart, clock, cooldown, nextStretch = 14;
     float wanted = -2.3f; bool dragging;
     readonly List<(double at, double speed)> reversals = new List<(double, double)>();
 
@@ -67,7 +67,19 @@ sealed class Follower
         }
         if (reversals.Count > 0) reversals.RemoveAll(r => clock - r.at > 1.3);
         Act? shake = null;
-        if (reversals.Count >= Math.Round(5 / Math.Sqrt(sensitivity)) && cooldown <= 0 && !m.left) { shake = reversals.Average(r => r.speed) > 1100 ? Act.fall : Act.purr; reversals.Clear(); cooldown = 3; }
+        // Three brisk reversals are enough for a short deliberate shake.
+        int needed = (int)Math.Max(3, Math.Ceiling(4 / sensitivity - 1));
+        if (reversals.Count >= needed)
+        {
+            double strokeSpeed = reversals.Average(r => r.speed);
+            bool brisk = strokeSpeed > 620 / Math.Sqrt(sensitivity) && clock - reversals[0].at < .25 * needed;
+            if (brisk || reversals.Count >= needed + 1)
+            {
+                var response = brisk ? Act.fall : Act.purr;
+                if (Respond(response)) { shake = response; cooldown = 3; }
+                reversals.Clear();
+            }
+        }
 
         // Where to look and stand: paws just behind the pointer.
         P2 to = new P2(m.p.x - pos.x, m.p.y - pos.y); double dist = hypot(to.x, to.y);
@@ -111,7 +123,10 @@ sealed class Follower
         scrollIdle = m.scroll != 0 ? 0 : scrollIdle + dt;
         bool moving = unit > 26 || err > 9 * k;
         void Hit(Act a) { anim.play(a, true); cue = a; }
-        bool precise = moved > 0 && moved <= 180 * dt;
+        // Do not mistake slowing at the end of each stroke for fine aiming.
+        // This grace period only affects the pose. Tracking and buttons stay live.
+        if (moved > 180 * dt || shake.HasValue) lastFast = clock;
+        bool precise = moved > 0 && clock - lastFast >= .10;
         bool cancel = (act == Act.fall || act == Act.purr) && (precise || input || !Respond(act));
         if (m.leftClicks > 0 && Respond(Act.leftPaw)) Hit(Act.leftPaw);
         else if (m.rightClicks > 0 && Respond(Act.rightPaw)) Hit(Act.rightPaw);
@@ -173,7 +188,7 @@ sealed class Follower
     {
         cue = null; tapPoint = last = trail = downAt = null;
         velocity = dirX = runX = gap = cooldown = 0;
-        dragging = anim.held = false; scrollIdle = 9; reversals.Clear();
+        lastFast = -10; dragging = anim.held = false; scrollIdle = 9; reversals.Clear();
         shrink = 1; anim.push = anim.turnRate = 0;
     }
     public void jump(P2 p) { pos = p; last = p; trail = null; }

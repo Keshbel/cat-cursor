@@ -17,8 +17,7 @@ static class FramePacer
 {
     public static int Rate(int cap, double idle, bool active)
     {
-        if (active || idle < .25) return cap;
-        int target = idle < .75 ? 45 : 30;
-        return cap == 0 ? target : Math.Min(cap, target);
+        // Breathing, tail motion and transitions continue even with a stationary pointer.
+        return active || idle < 1.5 || cap == 0 ? cap : Math.Min(cap, 60);
     }
 }

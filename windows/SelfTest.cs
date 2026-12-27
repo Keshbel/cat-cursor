@@ -64,6 +64,17 @@ static class SelfTest
         Check("volume talks", Does(0.1, Act.meow, (i, b) => b.m.volume = i == 1 ? 0.5f : (float?)null)); Check("busy waits", Does(0.2, Act.loading, (i, b) => b.m.busy = true));
         f = Fresh(); var s = Go(1.6, f, (t, i) => At(500 + 35 * Math.Sin(t * 2 * Math.PI * 3), 500)); Check("gentle shake purrs", s.Contains(Act.purr) && !s.Contains(Act.fall));
         f = Fresh(); s = Go(1.6, f, (t, i) => At(500 + 150 * Math.Sin(t * 2 * Math.PI * 4), 500)); Check("hard shake falls", s.Contains(Act.fall) && !s.Contains(Act.purr));
+        foreach (int hz in new[]{30,60,120})
+        {
+            f = Fresh(); f.size=.76;
+            for (int i=1;i<=hz/2;i++)
+                f.step(1d/hz,At(500+Math.Round(60*Math.Sin(8*Math.PI*i/hz)),500));
+            Check("short shake stays visible at "+hz, f.anim.act==Act.fall);
+            f.step(1d/hz,At(501,500));
+            Check("ignore brief deceleration at "+hz, f.anim.act==Act.fall);
+            for (int i=1;i<=hz/5;i++) f.step(1d/hz,At(501+100d*i/hz,500));
+            Check("sustained precision ends shake at "+hz, f.anim.act!=Act.fall);
+        }
         foreach (var (n, wide, fast, a) in new[] { ("spinning", 150.0, 4.0, Act.fall), ("purring", 35.0, 3.0, Act.purr) })
         {
             f = Fresh(); for (int i = 0; i < 200 && f.anim.act != a; i++) f.step(1 / 60.0, At(500 + wide * Math.Sin(i / 60.0 * 2 * Math.PI * fast), 500));
@@ -101,8 +112,8 @@ static class SelfTest
         f = Fresh(); f.reactions=new Preferences{keepClear=true}; f.reactions.React(Act.fall,false);
         Check("spin disabled",!Go(1.6,f,(t,i)=>At(500+150*Math.Sin(t*2*Math.PI*4),500)).Contains(Act.fall));
         Go(1,f,(t,i)=>At(500,500)); Check("pointer clearance", f.pos.x>500 + 70*f.size);
-        Check("adaptive frame pacing", FramePacer.Rate(120,.5,false)==45 && FramePacer.Rate(30,.5,false)==30 &&
-            FramePacer.Rate(120,1,false)==30 && FramePacer.Rate(120,0,false)==120 && FramePacer.Rate(0,1,true)==0);
+        Check("adaptive frame pacing", FramePacer.Rate(120,.5,false)==120 && FramePacer.Rate(30,.5,false)==30 &&
+            FramePacer.Rate(120,5,false)==60 && FramePacer.Rate(60,5,false)==60 && FramePacer.Rate(120,0,false)==120 && FramePacer.Rate(0,1,true)==0);
         f = Fresh(); s = Go(60, f, (t, i) => At(500, 500)); Check("sits, then sleeps", s.Contains(Act.sit) && f.anim.act == Act.sleep); Check("wakes", Go(0.3, f, (t, i) => At(530, 500)).Contains(Act.wake));
         f = Fresh(); f.allowSleep = false; Check("no nap when off", !Go(60, f, (t, i) => At(500, 500)).Contains(Act.sleep));
         Follower Left(Plaything toy) { var q = Fresh(); q.toy = toy; return q; }

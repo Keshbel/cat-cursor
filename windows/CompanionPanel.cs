@@ -201,7 +201,7 @@ sealed partial class Studio
         if(mixer==8)
         {
             Toggle(T("Экономия заряда","Battery saver"),()=>c.batterySaver,v=>c.batterySaver=v);
-            Note(T("При работе от батареи — до 30 кадров в секунду. В покое питомец обновляется реже.","Limit rendering to 30 FPS on battery. Idle pets redraw less often."));
+            Note(T("При работе от батареи — до 30 кадров в секунду. В покое — до 60 кадров в секунду при заданном лимите.","Limit rendering to 30 FPS on battery. Idle rendering caps at 60 FPS unless using display sync."));
             Head(T("Основной процесс","Main process"));
             var stats=Note(T("Измеряем…","Measuring…"));
             Note(T("Превышения — кадры, отрисовка которых заняла больше отведённого времени. При синхронизации с экраном ориентир — 16,7 мс. Задержка мыши не измеряется.","Overruns count frames rendered over budget. Display sync uses a 16.7 ms reference. Mouse latency is not measured."));
