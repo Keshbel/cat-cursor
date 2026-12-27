@@ -4,7 +4,7 @@
 
 A little companion follows the pointer and taps where you click. When you need to concentrate, it can watch from the taskbar or hide completely.
 
-**[Download for Windows 10 and 11](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.3/Cat-Cursor-Windows.zip)** · [Release notes](https://github.com/Keshbel/cat-cursor/releases/tag/v1.4.0-win.3)
+**[Windows 10/11 installer](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.8/Cat-Cursor-Setup.exe)** · [Portable ZIP](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.8/Cat-Cursor-Windows.zip) · [Release notes](https://github.com/Keshbel/cat-cursor/releases/tag/v1.4.0-win.8)
 
 ![Six Windows heroes showing lightning, fire, ice, earthquakes, shadows and stardust](docs/windows-heroes.gif)
 
@@ -12,13 +12,25 @@ _Movement trails and click effects rendered by the Windows app. Choose one hero 
 
 ## Quick start
 
-1. Extract the ZIP and run `Cat Cursor.exe`. This portable build is unsigned. To upgrade, quit the running copy from the tray first and replace the files in the same folder.
+1. Quit Cat Cursor from the tray before updating. Run `Cat-Cursor-Setup.exe` to install for your account and add a Start menu shortcut. For portable use, extract the ZIP and run `Cat Cursor.exe`. Both builds are unsigned.
 2. Click the tray icon. Under **Behavior**, turn on **Observer mode** to have the companion sit by the taskbar and follow the pointer with its eyes.
 3. Press **Ctrl + Alt + Shift + P** to hide it for 15 minutes. Press again to resume early. Choose 5, 15 or 30 minutes under **Pause**.
 
 ![Cursor settings](docs/windows-cursor-en.png)
 
-## New in 1.4.0-win.3
+## New in 1.4.0-win.8
+
+- **Stay close while working.** With the arrow visible, enable **Fade and mute while working**. Typing, dragging, rapid clicks and scrolling make the pet quieter and less visible. Leave **Keep clear of pointer** and **Reading mode** off for close tracking and accurate paw taps.
+- **Follow the pointer.** With **Independent gaze**, the eyes lead and the head follows while standing, walking, running, dragging and tapping. The pet catches up faster and returns from window adventures when you move the mouse. Idle animation is smoother and shorter shakes trigger tricks.
+- **Explore the desktop.** Pets can peek around edges, grip a moving window and jump between windows. Add up to two friends, choose idle activities and set their frequency.
+- **Interact without clicking.** With interaction enabled, hover over your pet and hold left Ctrl + left Alt. Hold for half a second to pet, a second to feed, or move to carry.
+- **Switch profiles automatically.** Assign an app to a profile. Leaving the app restores the previous profile. Pause rules take priority. You can also adjust power saving and use offline mode.
+
+![Red crosses mark the pointer during observation, rest, clicks, running and dragging.](docs/windows-tracking.png)
+
+Red crosses mark the pointer during observation, rest, clicks, running and dragging.
+
+## Settings at a glance
 
 | Panel | Try it |
 | --- | --- |
@@ -82,17 +94,17 @@ Each species has its own routine. The bear reaches for honey and the fox chases 
 
 ## Updates
 
-Under **Profiles & files**, check manually or opt into checks at startup. The app asks before downloading and verifies the ZIP against the release SHA-256 checksum. Install it manually. If a download times out, get the ZIP from the [latest release](https://github.com/Keshbel/cat-cursor/releases/latest).
+Enable **Offline mode** in Tools to disable update requests. Under **Profiles & files**, check manually or opt into checks at startup. The app asks before downloading and verifies the ZIP against the release SHA-256 checksum. Install it manually. If a download times out, get the ZIP from the [latest release](https://github.com/Keshbel/cat-cursor/releases/latest).
 
 ## Verification
 
-A clean Release build passed 176 checks covering core logic (104), pause and resume (41), and companion features (31). Additional tests covered all six heroes, persistence of twelve mixer channels and validation of all six language files.
+The win.8 Release build passed 131 logic checks, 41 pause and resume checks and 41 companion checks. Separate runs covered all six heroes and the offline installer. The tracking sheet uses simulated pointer movements.
 
 Game detection uses foreground-window information. Tests used controlled windows and simulated game identities. Some windowed games may be missed, and a fullscreen app may trigger a pause. Windows particle glows can differ from the macOS rendering.
 
 ## Build from source
 
-On Windows with the .NET SDK and .NET Framework 4.8 Developer Pack, run `dotnet build windows -c Release` from the repository root. Find the executable in `windows/bin/Release/net48/`.
+On Windows with the .NET SDK and .NET Framework 4.8 Developer Pack, run `dotnet build windows -c Release` from the repository root. Find the executable in `windows/bin/Release/net48/`. Build the offline installer with `dotnet build setup -c Release`.
 
 ## Project credits
 
