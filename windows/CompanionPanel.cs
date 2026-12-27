@@ -24,7 +24,7 @@ sealed partial class Studio
     {
         var row=new UniformGrid{Columns=2,Margin=new Thickness(0,0,-4,5)};
         string[] labels={T("Поведение","Behavior"),T("Эффекты","Effects"),T("Пауза","Pause"),T("Профили и файлы","Profiles & files"),T("Питомцы","Pets"),T("Нагрузка","Performance"),
-            T("Инструменты","Tools"),T("Мой питомец","My pet"),T("Реакции","Reactions")};
+            T("Инструменты","Tools"),T("Мой питомец","My pet"),T("Реакции","Reactions"),T("Активности","Activities")};
         if (mixer >= 3)
         {
             var pages = new ComboBox { ItemsSource=labels, SelectedIndex=mixer-3, FontSize=16, Padding=new Thickness(7), Margin=new Thickness(0,0,4,10) };
@@ -36,7 +36,6 @@ sealed partial class Studio
         for(int i=0;i<labels.Length;i++)
         {
             int page=i+3;
-            if(page==10) continue;
             row.Children.Add(Link(labels[i],()=>OpenMixer(page),mixer==page));
         }
         side.Children.Add(row);
@@ -56,9 +55,43 @@ sealed partial class Studio
             for(int i=0;i<labels.Length;i++)
             {
                 int n=i;
-                grid.Children.Add(Link(labels[i],()=>{change(n);model.SaveSoon();OpenMixer(mixer);},n==active));
+                grid.Children.Add(Link(labels[i],()=>{
+                    double offset=panel.VerticalOffset;
+                    change(n);model.SaveSoon();OpenMixer(mixer);
+                    if(mixer==12)panel.ScrollToVerticalOffset(offset);
+                },n==active));
             }
             side.Children.Add(grid);
+        }
+        if(mixer==12)
+        {
+            Toggle(T("Не мешать работе","Stay clear while working"),()=>c.quietWork,v=>c.quietWork=v);
+            Note(T("При наборе текста, перетаскивании, частых кликах и прокрутке питомец отходит в сторону и затихает. Работает с видимой стрелкой.","While typing, dragging, clicking repeatedly or scrolling, your pet steps aside and stays quiet. Requires a visible pointer."));
+            Toggle(T("Живой взгляд","Independent gaze"),()=>c.livelyEyes,v=>c.livelyEyes=v);
+            Toggle(T("Держаться за окно","Grip moving windows"),()=>c.holdLedge,v=>c.holdLedge=v);
+            Toggle(T("Запоминать поглаживания","Remember petting"),()=>c.rememberPet,v=>c.rememberPet=v);
+            Note(T("После трёх поглаживаний или пяти минут отсутствия питомец помашет лапой в паузу. Для каждого вида хранится счётчик до 12.","Your pet waves during a quiet moment after three strokes or five minutes away. Each species has a counter capped at 12."));
+            void Demo(int kind) { Play(Act.idle); activityDemo=kind; activityPhase=0; }
+            side.Children.Add(Link(T("Показать приветствие","Preview greeting"),()=>Demo(4)));
+            Head(T("В свободное время","During idle time"));
+            Note(T("Шанс при каждой попытке. 0% выключает действие. Интервал задаёт минимальное время до новой попытки.","Chance per attempt. Set to 0% to disable. The interval is the minimum time between attempts."));
+            void Activity(int i,string ru,string en)
+            {
+                Head(T(ru,en));
+                if(i==0) Note(T("Во время прогулки у края подходящего окна.","During an outing at a suitable window edge."));
+                else side.Children.Add(Link(T("Показать","Preview"),()=>Demo(i)));
+                Scale(T("Вероятность","Chance"),0,1,()=>c.activityChance[i],v=>{
+                    var a=(double[])c.activityChance.Clone(); a[i]=v; c.activityChance=a;
+                });
+                int[] seconds={15,30,60,120};
+                Choices(seconds.Select(t=>t+T(" с"," s")).ToArray(),Array.IndexOf(seconds,c.activityDelay[i]),j=>{
+                    var a=(int[])c.activityDelay.Clone(); a[i]=seconds[j]; c.activityDelay=a;
+                });
+            }
+            Activity(1,"Чихание","Sneeze");
+            Activity(2,"Зевок","Yawn");
+            Activity(3,"Погоня за хвостом","Chase tail");
+            Activity(0,"Выглядывать из-за окна","Peek around windows");
         }
         if(mixer==9) UtilityPage();
         if(mixer==10) PetDetails();
@@ -217,7 +250,7 @@ sealed partial class Studio
 
     internal void CaptureCompanion(string dir)
     {
-        for(int i=0;i<=11;i++)
+        for(int i=0;i<=12;i++)
         {
             if(i==1||i==2)continue;
             OpenMixer(i);UpdateLayout();

@@ -12,6 +12,7 @@ static class CompanionTest
         using var log=new StreamWriter(Path.Combine(dir,"checks.txt")){AutoFlush=true};
         void Check(string test,bool ok){log.WriteLine((ok?"PASS ":"FAIL ")+test);if(!ok)throw new InvalidOperationException(test);}
 
+        ActivityTest.Verify();Check("quiet work, activities, affection and interruption",true);
         PerformanceTest.Verify();Check("renderer and particle budgets",true);
         UtilityTest.Verify();Check("settings tools",true);
         PetDetailsTest.Verify();Check("pet preferences",true);

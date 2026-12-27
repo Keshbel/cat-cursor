@@ -13,11 +13,24 @@ sealed class IdleShowcase
     Animal animal;
     float clock, phase, weight;
     public V2 Gaze { get; private set; }
+    public bool LivelyGaze, SpeciesRoutine = true;
+    V2 headAim;
+    int flourish;
+    float progress, affection;
+    bool performing => flourish != 0 && !Feeding && !dozing && !stretching && animal != Animal.picture;
+    public void Flourish(int kind, float phase, float affection)
+    {
+        flourish = kind;
+        progress = clamp01(phase);
+        this.affection = clamp01(affection);
+    }
+
     public bool Feeding;
     public string Treat;
-    public bool Special => Feeding || greeting > 0 || weight > 0 || yawn > 0 || stretching;
-    public bool Honey => Feeding || !dozing && !stretching && animal == Animal.bear && weight > .015f;
-    public float Turn => !Feeding && !dozing && !stretching && animal == Animal.fox && weight > 0 ? 2 * PI * smooth((phase - .18f) / .64f) : 0;
+    public bool Special => performing || Feeding || greeting > 0 || weight > 0 || yawn > 0 || stretching;
+    public bool Honey => Feeding || !performing && !dozing && !stretching && animal == Animal.bear && weight > .015f;
+    public float Turn => performing ? (flourish == 3 ? 2 * PI * smooth((progress - .18f) / .64f) : 0)
+        : !Feeding && !dozing && !stretching && animal == Animal.fox && weight > 0 ? 2 * PI * smooth((phase - .18f) / .64f) : 0;
 
     int personality;
     float time, yawn, greeting;
@@ -42,7 +55,7 @@ sealed class IdleShowcase
         var life = a.idleLife;
         bool still = a.act == Act.idle || a.act == Act.sit;
         float dx = 0, dy = 0;
-        if (observer && still && style.animal != Animal.picture)
+        if ((observer || life.LivelyGaze) && still && style.animal != Animal.picture)
         {
             // Use the projected centre of the head rather than the feet.
             dx = (float)((pointer.x - feet.x) / size) - cos(a.heading) * a.pose.head.x;
@@ -50,12 +63,23 @@ sealed class IdleShowcase
             float length = max(34, hypot(dx, dy));
             dx /= length; dy /= length;
         }
-        float blend = 1 - (float)Math.Exp(-11 * dt);
+        // Pupils acquire a target before the neck turns. When following the mouse,
+        // only the pupils move so the head does not keep bobbing towards the paws.
+        float blend = 1 - (float)Math.Exp(-(life.LivelyGaze ? 32 : 11) * dt);
         life.Gaze = new V2(life.Gaze.x + (dx - life.Gaze.x) * blend,
                            life.Gaze.y + (dy - life.Gaze.y) * blend);
+        if (!life.LivelyGaze) life.headAim = observer ? life.Gaze : default;
+        else
+        {
+            float turn = 1 - (float)Math.Exp(-5 * dt);
+            float reach = observer ? smooth((hypot(dx, dy) - .24f) / .76f) : 0;
+            life.headAim = new V2(life.headAim.x + (dx * reach - life.headAim.x) * turn,
+                                  life.headAim.y + (dy * reach - life.headAim.y) * turn);
+        }
+        if (!still) life.flourish = 0;
         if (style.animal != life.animal) life.clock = 0;
         life.animal = style.animal;
-        life.clock = desktopLife && still ? (life.clock + (float)dt) % 18 : 0;
+        life.clock = desktopLife && still && life.SpeciesRoutine && !life.performing ? (life.clock + (float)dt) % 18 : 0;
         life.phase = clamp01((life.clock - 2.4f) / 3.2f);
         life.weight = smooth(life.phase / .16f) * smooth((1 - life.phase) / .18f);
     }
@@ -81,8 +105,8 @@ sealed class IdleShowcase
             p.eyeOpen = 0;
             return;
         }
-        p.headYaw += Gaze.x * .31f;
-        p.headPitch += Gaze.y * .24f;
+        p.headYaw += headAim.x * .31f;
+        p.headPitch += headAim.y * .24f;
         switch (personality)
         {
             case 1: // Lazy
@@ -90,7 +114,7 @@ sealed class IdleShowcase
                 break;
             case 2: // Curious
                 p.headRoll += .28f * sin(time * 1.7f);
-                p.headYaw += .17f * Gaze.x; p.head.z += 2;
+                p.headYaw += .17f * headAim.x; p.head.z += 2;
                 break;
             case 3: // Playful
                 float hop = max(0, sin(time * 5)) * smooth(cos(time * 1.2f));
@@ -100,6 +124,11 @@ sealed class IdleShowcase
                 p.tailWave *= .2f; p.tailSide *= .55f; p.headRoll *= .3f;
                 p.head.z += 1.4f * sin(time * 1.4f);
                 break;
+        }
+        if (performing)
+        {
+            Express(ref p);
+            return;
         }
         p.headPitch += .35f * yawn;
         p.mouth += .9f * yawn;
@@ -128,17 +157,7 @@ sealed class IdleShowcase
                 p.mouth += .5f * w * pulse;
                 break;
             case Animal.fox: // Curl the tail forward and turn with short prancing steps.
-                p.headYaw += w * 1.03f;
-                p.head.y += w * 10;
-                p.headPitch -= w * .28f;
-                p.tailSide += (1.63f - p.tailSide) * w;
-                p.tailSideCurl += (.28f - p.tailSideCurl) * w;
-                p.tailUp += (.23f - p.tailUp) * w;
-                p.tailCurl *= 1 - w;
-                float step = sin(phase * 20 * PI);
-                p.fl.z += 8 * max(0, step) * w; p.hr.z += 7 * max(0, step) * w;
-                p.fr.z += 8 * max(0, -step) * w; p.hl.z += 7 * max(0, -step) * w;
-                p.chest.z += 3 * abs(step) * w;
+                Chase(ref p, phase, w);
                 break;
             case Animal.bunny: // Two hops, compress at takeoff and landing.
                 float jump = max(0, sin((phase - .12f) * 5 * PI));
@@ -153,6 +172,65 @@ sealed class IdleShowcase
                 p.tailSide += (sin(phase * 22 * PI) - p.tailSide) * w;
                 p.tailUp += (.93f - p.tailUp) * w;
                 p.mouth += .48f * w;
+                break;
+        }
+    }
+
+    static void Chase(ref Pose p, float phase, float w)
+    {
+        p.headYaw += w * 1.03f;
+        p.head.y += w * 10;
+        p.headPitch -= w * .28f;
+        p.tailSide += (1.63f - p.tailSide) * w;
+        p.tailSideCurl += (.28f - p.tailSideCurl) * w;
+        p.tailUp += (.23f - p.tailUp) * w;
+        p.tailCurl *= 1 - w;
+        float step = sin(phase * 20 * PI);
+        p.fl.z += 8 * max(0, step) * w; p.hr.z += 7 * max(0, step) * w;
+        p.fr.z += 8 * max(0, -step) * w; p.hl.z += 7 * max(0, -step) * w;
+        p.chest.z += 3 * abs(step) * w;
+    }
+
+    static float Pulse(float t, float start, float apex, float end) =>
+        smooth((t - start) / (apex - start)) * smooth((end - t) / (end - apex));
+
+    void Express(ref Pose p)
+    {
+        float t = progress;
+        switch (flourish)
+        {
+            case 1:
+                // Inhale, bow sharply on the sneeze, then rebound.
+                float breath = Pulse(t, 0, .35f, .52f);
+                float achoo = Pulse(t, .37f, .5f, .73f);
+                float nod = breath + .32f * Pulse(t, .57f, .74f, 1);
+                p.headPitch += .44f * nod - .85f * achoo;
+                p.head.z += 4 * nod - 8 * achoo;
+                p.chest.z -= 4 * achoo;
+                p.squash -= .15f * achoo;
+                p.mouth += .35f * breath + .95f * achoo;
+                p.earBack += .65f * achoo;
+                p.eyeOpen *= 1 - Pulse(t, .25f, .45f, .86f);
+                break;
+            case 2:
+                float stretch = Pulse(t, 0, .48f, 1);
+                p.headPitch += .48f * stretch;
+                p.head.z += 5 * stretch;
+                p.mouth += Pulse(t, .12f, .54f, .88f);
+                p.eyeOpen *= 1 - stretch;
+                p.earBack += .38f * stretch;
+                break;
+            case 3:
+                Chase(ref p, t, smooth(t / .16f) * smooth((1 - t) / .18f));
+                break;
+            case 4:
+                float lean = Pulse(t, 0, .42f, 1) * (.55f + .45f * affection);
+                p.headRoll += .48f * lean;
+                p.headPitch += .23f * lean;
+                p.head.y += 6 * lean;
+                p.eyeOpen *= 1 - Pulse(t, .12f, .42f, .83f);
+                p.fr = V3.Mix(p.fr, new V3(26, -19, 28 + 5 * sin(t * PI * 4)), lean);
+                p.tailSide += .38f * lean * sin(t * PI * 4);
                 break;
         }
     }
@@ -236,5 +314,55 @@ sealed class IdleShowcase
             if (a.idleLife.weight != 0) throw new InvalidOperationException("Idle routine did not finish");
         }
         sheet.Save(Path.Combine(directory, "idle-showcase.png"), ImageFormat.Png);
+        VerifyGestures(directory, canvas);
+    }
+
+    static void VerifyGestures(string directory, Surface canvas)
+    {
+        var style = Style.Builtins.First(s => s.id == "santa");
+        var a = new Animator { heading = -PI / 2 };
+        a.play(Act.sit); a.seek(0);
+        var life = a.idleLife;
+        life.LivelyGaze = true;
+        const float delta = 1f / 60;
+        for (int i = 0; i < 10; i++)
+            Update(a, style, new P2(-100, 64), default, 1, false, false, delta);
+        if (life.Gaze.x > -.8f || life.headAim.x != 0)
+            throw new InvalidOperationException("Independent follower gaze");
+        for (int i = 0; i < 5; i++)
+            Update(a, style, new P2(120, 64), default, 1, true, true, delta);
+        if (life.Gaze.x < .7f || life.headAim.x <= 0 || life.headAim.x > .5f)
+            throw new InvalidOperationException("Eye and neck response");
+        using var images = new Bitmap(1000, 660);
+        using var g = Graphics.FromImage(images);
+        g.Clear(Style.Rgb("CEDBE9"));
+        for (int kind = 1; kind <= 4; kind++)
+        {
+            for (int frame = 0; frame <= 120; frame++)
+            {
+                life.Flourish(kind, frame / 120f, 1);
+                a.step(delta);
+                Update(a, style, new P2(120, 64), default, 1, true, true, delta);
+                if (frame == 60)
+                {
+                    var p = Pose.Rest;
+                    life.PoseGoal(ref p);
+                    if (kind == 1 && p.head.z >= Pose.Rest.head.z ||
+                        kind == 2 && p.mouth < .8f ||
+                        kind == 3 && abs(life.Turn - PI) > .01f ||
+                        kind == 4 && p.fr.z <= 20)
+                        throw new InvalidOperationException("Idle gesture " + kind);
+                }
+                if (frame < 20 || frame % 20 != 0) continue;
+                Still.Live(canvas, a, style, 2);
+                g.DrawImage(canvas.bmp, new Rectangle(166 * (frame / 20 - 1), 165 * (kind - 1), 166, 165), 70, 32, 340, 338, GraphicsUnit.Pixel);
+            }
+        }
+        life.Flourish(3, .50f, 1);
+        a.play(Act.leftPaw, true);
+        a.step(delta);
+        Update(a, style, default, default, 1, true, true, delta);
+        if (life.Turn != 0 || life.Special) throw new InvalidOperationException("Click failed to interrupt gesture");
+        images.Save(Path.Combine(directory, "idle-gestures.png"), ImageFormat.Png);
     }
 }

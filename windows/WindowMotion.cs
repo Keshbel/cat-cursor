@@ -65,6 +65,8 @@ sealed partial class DesktopLife
 
     // The overlay stays click-through. This gesture samples only two left-side
     // modifier states when enabled. Right Alt (AltGr) should still type normally.
+    internal int Strokes { get; private set; }
+
     bool Interact(double dt, MouseSample mouse, Follower f, Settings settings, bool click,
                   double left, double right, double bottom, double top)
     {
@@ -105,7 +107,7 @@ sealed partial class DesktopLife
             {
                 carrying = true; stroke = treat = 0;
             }
-            if (!carrying && prior < .12 && holding >= .12) stroke = 1;
+            if (!carrying && prior < .12 && holding >= .12) { stroke = 1; Strokes++; }
             if (!carrying && prior < 1 && holding >= 1) treat = 2.2;
         }
         if (!touching && stroke <= 0 && treat <= 0) return false;

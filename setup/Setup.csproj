@@ -8,7 +8,7 @@
     <ApplicationManifest>../windows/app.manifest</ApplicationManifest>
     <ApplicationIcon>../windows/cat.ico</ApplicationIcon>
     <DebugType>none</DebugType>
-    <Version>1.4.0-win.6</Version>
+    <Version>1.4.0-win.7</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../windows/CatCursor.csproj" ReferenceOutputAssembly="false" />

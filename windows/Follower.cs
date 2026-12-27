@@ -22,6 +22,7 @@ sealed class Follower
     public readonly Animator anim = new Animator();
     public P2 pos = new P2(400, 400);
     public Preferences reactions;
+    public bool working;
     public int clearSide = 1;
     bool Respond(Act act) => reactions?.React(act) ?? true;
     public double followSpeed = 1;
@@ -103,7 +104,7 @@ sealed class Follower
         var g = Rig.ProjectGround(cos(anim.heading) * 33, sin(anim.heading) * 33);
         double ex = m.p.x - g.x * k - pos.x, ey = m.p.y - (g.y * k - 1) - pos.y, err = hypot(ex, ey), speed = 0;
         gap = dist;
-        bool separate = reactions?.keepClear == true;
+        bool separate = working || reactions?.keepClear == true;
         if (separate)
         {
             ex = m.p.x + clearSide * (76 * k + 10) - pos.x;

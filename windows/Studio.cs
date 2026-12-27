@@ -216,6 +216,8 @@ sealed partial class Studio : Window
         zoom.Background = Card; zoom.Foreground = Dark;
     }
 
+    int activityDemo;
+    float activityPhase;
     void PreviewBehaviour(Style actor, float dt)
     {
         var c = model.set;
@@ -226,6 +228,11 @@ sealed partial class Studio : Window
         stage.Opacity = cursor ? c.opacity : 1;
         trails.Opacity = stage.Opacity * c.effectOpacity;
 
+        bool activities = cursor && mixer==12;
+        if(!activities || act!=Act.idle) activityDemo=0;
+        if(activityDemo!=0 && (activityPhase+=dt/IdleDirector.Duration(activityDemo))>=1) activityDemo=0;
+        anim.idleLife.LivelyGaze=activities && c.livelyEyes;
+        anim.idleLife.Flourish(activityDemo,activityPhase,c.rememberPet ? c.strokes[(int)actor.animal]/12f : 0);
         bool behaviour = cursor && (mixer == 3 || mixer == 7);
         bool observe = behaviour && c.observer;
         if (observe && act == Act.idle) { Play(Act.sit); autoSit = true; }
@@ -233,7 +240,7 @@ sealed partial class Studio : Window
         idleTime = behaviour && (act == Act.idle || act == Act.sit) ? idleTime + dt : 0;
         anim.idleLife.Mood(behaviour ? c.personality : 0, behaviour && c.circadian ? DateTime.Now.Hour : -1,
             c.naps, idleTime, idleTime, 0);
-        var p = observe && IsActive ? Mouse.GetPosition(stage) : new Point(218, 160);
+        var p = (observe || activities) && IsActive ? Mouse.GetPosition(stage) : new Point(218, 160);
         var pointer = new P2(p.X * 240 / 436 - Rig.OriginX, (400 - p.Y) * 220 / 400 - Rig.OriginY);
         IdleShowcase.Update(anim, actor, pointer, default, 1, observe, behaviour && c.desktopLife, dt);
     }

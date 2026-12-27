@@ -15,7 +15,7 @@ static class Still
     {
         bool pic = s.animal == Animal.picture;
         var life = a.idleLife;
-        var f = Rig.Build(a.pose, s, a.heading + a.spin + life.Turn, a.eyes, a.act == Act.loading ? M.frac(a.time * 1.1f) : -1, a.time, wind: a.wind);
+        var f = Rig.Build(a.pose, s, a.heading + a.spin + (a.act == Act.idle || a.act == Act.sit ? life.Turn : 0), a.eyes, a.act == Act.loading ? M.frac(a.time * 1.1f) : -1, a.time, wind: a.wind);
         // Unused components of the face axes carry the gaze in eye-local units.
         f.u.headL.w = life.Gaze.x;
         f.u.headU.w = life.Gaze.y;

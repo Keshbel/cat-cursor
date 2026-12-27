@@ -29,6 +29,8 @@ sealed partial class DesktopLife
             var window = Native.GetForegroundWindow();
             if (window != IntPtr.Zero && !IsIconic(window) && GetWindowRect(window, out scene.window))
             {
+                if (DwmGetWindowAttribute(window,9,out var frame,16)==0 && frame.r>frame.l && frame.b>frame.t)
+                    scene.window = frame;
                 scene.active = window;
                 var t = new Native.GUITHREAD { size = Marshal.SizeOf(typeof(Native.GUITHREAD)) };
                 scene.moving = Native.GetGUIThreadInfo(0, ref t) && (t.flags & 2) != 0 && t.moveSize == window;
@@ -48,6 +50,7 @@ sealed partial class DesktopLife
     {
         if (current != f)
         {
+            ClearPose(); perch = IntPtr.Zero; hold = brace = lean = 0;
             ResetMotion(); current = f; last = null; parked = false; calm = refresh = pitch = 0;
         }
         gesture = settings.interact && Native.GetAsyncKeyState(0xA2) < 0 && Native.GetAsyncKeyState(0xA4) < 0;
@@ -75,6 +78,7 @@ sealed partial class DesktopLife
 
     bool Advance(double dt, MouseSample m, double scale, Follower f, Settings s)
     {
+        ClearPose();
         f.followSpeed = Math.Min(2, Math.Max(.4, s.followSpeed));
         var anim = f.anim;
         anim.pose.rollY += pitch;
@@ -102,7 +106,9 @@ sealed partial class DesktopLife
         double trip = calm - Math.Max(5,Math.Min(120,s.adventureDelay));
         var w = scene.window;
         bool ledge = s.desktopLife && scene.active != IntPtr.Zero && Fits(w,work,k*scale);
-        bool riding = ledge && scene.moving && !click;
+        // Dragging a window during normal work must not summon the pet.
+        bool riding = ledge && scene.moving && !click && !m.typed && m.scroll == 0 &&
+            (s.observer || support == scene.active && !input);
         bool windowTime = ledge && trip >= 9 && trip < 22;
         bool airborne = leap > 0 && leap < 1;
         if (support != IntPtr.Zero && (!ledge || support != scene.active || !riding && !windowTime ||
@@ -143,7 +149,7 @@ sealed partial class DesktopLife
         // A short promenade, then peer over the edge. For a floating window,
         // approach its right side, climb up and perch on the title bar.
         double x = home, y = ground;
-        bool peek = false, climbing = false;
+        bool peek = false, climbing = false, looking = false;
         if (falling)
         {
             down += 1850 * dt;
@@ -164,6 +170,16 @@ sealed partial class DesktopLife
                 x = edge + 14*k;
                 y = foot + (top - foot) * smooth(t);
                 climbing = trip >= 11.8;
+                if (allowPeek && !input && !climbing)
+                {
+                    float t0 = (float)(trip-9);
+                    occlusion = smooth((t0-.25f)/.35f)*smooth((2.8f-t0)/.35f);
+                    looking = occlusion>0;
+                    // Duck behind the edge, then slowly lean out to look around.
+                    double hide = smooth((t0-.3f)/.55f)*smooth((1.55f-t0)/.6f);
+                    x -= (20*occlusion+29*hide)*k;
+                    y += 14*occlusion*k;
+                }
             }
             else if (!riding && trip >= 19 && neighbor != IntPtr.Zero)
             {
@@ -209,8 +225,8 @@ sealed partial class DesktopLife
             f.pos.y += dy * amount;
             speed = snap || falling || airborne ? 0 : distance * amount / (k*dt);
         }
-        bool walking = speed > 16 && !riding && !peek;
-        float heading = climbing || peek ? -2.96f : walking ? dx > 0 ? -.38f : -2.76f : -PI / 2;
+        bool walking = speed > 16 && !riding && !peek && !looking;
+        float heading = looking ? -.82f : climbing || peek ? -2.96f : walking ? dx > 0 ? -.38f : -2.76f : -PI / 2;
         anim.heading += wrapAngle(heading - anim.heading) * (float)(1 - Math.Exp(-9*dt));
         anim.gait = clamp((float)speed/65, 1.1f, 3.2f);
         anim.push = riding ? clamp((float)(dx/(k*45)), -1, 1) : 0;
@@ -225,6 +241,9 @@ sealed partial class DesktopLife
             pitch = 1.36f * smooth((float)((trip-11.8)/.45)) * smooth((float)((17-trip)/.45));
             anim.pose.rollY -= pitch;
         }
+        bool perched = support != IntPtr.Zero && !falling && leap == 0 && !climbing &&
+            (riding || windowTime && trip >= 17) && (!input || riding && s.observer && m.left);
+        Decorate(anim,dt,scale,k,perched,looking);
         return true;
     }
 
@@ -245,6 +264,43 @@ sealed partial class DesktopLife
         var mouse = new MouseSample { p = new P2(-640,-350) };
         bool Step() => life.Advance(.02, mouse, 1.5, f, settings);
         void Wait(double seconds) { for (int i=0; i<(int)(seconds*50); i++) Step(); }
+        // Synthetic floating window on the negative-coordinate 150% monitor.
+        var edge = new DesktopLife { scene=life.scene, last=mouse.p, calm=settings.adventureDelay+9 };
+        var pet = new Follower { size=.76, pos=new P2(-320,-627) };
+        edge.Behaviour(true,true);
+        void Frames(int count)
+        {
+            for(int i=0;i<count;i++) edge.Advance(1d/60,mouse,1.5,pet,settings);
+        }
+        Frames(60);
+        Check(edge.occlusion==1 && pet.pos.x < -340,"duck behind right edge");
+        using (var test=new Surface(8,8))
+        {
+            using(var g=System.Drawing.Graphics.FromImage(test.bmp)) g.Clear(System.Drawing.Color.White);
+            edge.Clip(test,-504,296);
+            Check(test.bmp.GetPixel(2,5).A==0 && test.bmp.GetPixel(5,5).A==255 &&
+                  test.bmp.GetPixel(2,2).A==255,"clip only pixels behind the window");
+        }
+        Frames(60);
+        Check(edge.occlusion==1 && pet.pos.x > -340 && pet.pos.x < -333,"lean out");
+        Frames(60);
+        Check(edge.occlusion==0,"finish peeking before ascent");
+        Frames(360);
+        Check(edge.perch==edge.scene.active,"prepare to brace");
+        edge.scene.window.r -= 90;
+        Frames(6);
+        Check(edge.brace>.8 && pet.anim.pose.fl.y>12 && pet.anim.pose.fr.y< -12,"hold on at sudden displacement");
+        Frames(70);
+        Check(edge.brace<.001,"recover from window motion");
+        settings.observer=false;
+        mouse.leftClicks=1;
+        Check(!edge.Advance(.02,mouse,1.5,pet,settings) && pet.cue==Act.leftPaw,"edge releases click");
+        mouse.leftClicks=0;
+        mouse.left=true;
+        edge.scene.moving=true;
+        Check(!edge.Advance(.02,mouse,1.5,pet,settings),"dragging does not summon pet");
+        mouse.left=false;
+        settings.observer=true;
         Check(Step() && f.pos.x < 0 && f.pos.y == -672, "scaled work area");
         Wait(2);
         mouse.leftClicks = 1;

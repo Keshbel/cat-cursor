@@ -29,6 +29,7 @@ partial class Preferences
     public void Normalize()
     {
         NormalizePets();
+        NormalizeActivities();
         shakeSensitivity = Limit(shakeSensitivity,.5,2);
         restSide = Math.Max(0, Math.Min(2, restSide));
         adventureDelay = Math.Max(5, Math.Min(120, adventureDelay));

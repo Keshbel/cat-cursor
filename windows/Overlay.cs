@@ -107,9 +107,12 @@ sealed class Overlay
     {
         var life = new DesktopLife();
         using var friends = new Friends();
+        using var frameTimer = new FrameTimer();
         bool blank = false;
         double nextDraw = 0;
         var attention = new Attention();
+        var work = new WorkSpace();
+        var director = new IdleDirector();
         using (var trail = new PowerLayer()) using (var win = new Layer(false)) using (var ears = new Ears())
         {
             layerHandle = win.Handle;
@@ -145,7 +148,7 @@ sealed class Overlay
                     var input = new Native.LASTINPUT { size = 8 }; Native.GetLastInputInfo(ref input); lastInput = input.time;
                     slow = 1; fade = 0;
                     ears.Listen(true); win.Present(at.x, at.y, 0); win.Show(true);
-                    attention = new Attention(); nextDraw = 0; blank = false;
+                    attention = new Attention(); work = new WorkSpace(); director = new IdleDirector(); nextDraw = 0; blank = false;
                     Sounds.Paused = false; paused = false;
                 }
                 while (todo.TryDequeue(out var job)) job();
@@ -155,7 +158,7 @@ sealed class Overlay
 
                 if (slow > 0.2)     // things that only need checking a few times a second
                 {
-                    if (model.set.keepClear)
+                    if (model.set.keepClear || model.set.quietWork)
                     {
                         var info = new Native.MONITORINFO { size = 40 };
                         if (Native.GetMonitorInfo(Native.MonitorFromPoint(at, 2), ref info))
@@ -191,10 +194,26 @@ sealed class Overlay
                 double k = model.set.size / 100; follower.size = k; follower.allowSleep = model.set.naps; follower.toy = model.set.ToyFor(model.Current.animal);
                 follower.reactions = model.set;
                 bool discreet = script == null && model.set.discreet && (!model.set.hidePointer || model.set.keepClear);
+                var prefs = model.set;
+                var animal = model.Current.animal;
+                int strokes = life.Strokes;
+                if (script == null)
+                {
+                    follower.working = work.Step(dt,prefs,m);
+                    director.Step(dt,m,prefs,follower,animal,follower.working || away || typing || menu || attention.Focused,
+                        unchecked((uint)Environment.TickCount-li.time));
+                    life.Behaviour(director.Peek,prefs.holdLedge);
+                }
                 bool detached = script == null && life.Step(dt,m,S,follower,model.set,model.Current);
                 if (script != null) follower.step(dt,m);
+                if (strokes != life.Strokes && prefs.rememberPet && animal!=Animal.picture)
+                {
+                    bool increased=prefs.Stroke(animal);
+                    director.Petted(prefs.strokes[(int)animal],increased);
+                    if (increased) System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(model.SaveSoon));
+                }
                 double attentionAlpha = script == null ? attention.Step(dt,model.set,m,typed && !deaf,menu,known ? ci.cursor : IntPtr.Zero) : 1;
-                if (script == null && !detached && !attention.Focused && !model.mixing && follower.cue is Act cue) model.Sound(cue);
+                if (script == null && !detached && !follower.working && !attention.Focused && !model.mixing && follower.cue is Act cue) model.Sound(cue);
                 if (follower.idle < 0.05 || deaf || !model.set.hideTyping || !discreet && follower.calm > 30 && follower.anim.act == Act.play) typing = false;     // long over: come back and play
 
                 // The arrow becomes the dot. Asked again now and then, because Windows reloads its pointers when the theme changes.
@@ -203,6 +222,7 @@ sealed class Overlay
                 if (raise > 2) raise = 0;
 
                 double target = away || typing && !detached ? 0 : detached ? (attention.Focused ? 0 : 1) : Math.Min(attentionAlpha, discreet && follower.idle > 2.5 ? 0.32 : 1);
+                if (follower.working && !detached) target = Math.Min(target,.16);
                 fade += (target - fade) * (1 - Math.Exp(-10 * dt));
                 double z = S * k * follower.shrink, x0 = follower.pos.x * S - Rig.OriginX * z, y0 = -follower.pos.y * S + Rig.OriginY * z;
                 int left = (int)Math.Floor(x0), bottom = (int)Math.Ceiling(y0), w = (int)Math.Ceiling(Rig.CanvasW * z) + 1, h = (int)Math.Ceiling(Rig.CanvasH * z) + 1;
@@ -210,7 +230,7 @@ sealed class Overlay
                 bool saving = script == null && RuntimeStats.BatterySaver(model.set);
                 int cap = RuntimeStats.Cap(model.set.fps, saving);
                 long renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                if (detached) trail.Reset();
+                if (detached || follower.working) trail.Reset();
                 else if (trail.Step(dt, style, follower, S, fade * model.set.opacity, fade < 0.5,model.set)) win.Raise();
                 if (script == null) friends.Step(dt, at, S, follower, model.set, style, detached, fade * model.set.opacity, yarn);
                 int fps = FramePacer.Rate(cap, follower.idle, detached || trail.Visible || yarn.Moving ||
@@ -224,6 +244,7 @@ sealed class Overlay
                 {
                     blank = false;
                     var c = win.Canvas(w, h); Still.Live(c, follower.anim, style, (float)z, (float)((left - x0) / z), (float)((y0 - bottom) / z));
+                    if (detached) life.Clip(c,left,bottom-h);
                     win.Present(left, bottom - h, fade * model.set.opacity); RuntimeStats.Frame(renderStart, fps); watch?.Invoke(scripted, c, follower);
                 }
 
@@ -238,8 +259,7 @@ sealed class Overlay
                     double period = 1d / fps;
                     if (nextDraw < now - period || nextDraw > now + period) nextDraw = now;
                     nextDraw += period;
-                    int wait = (int)Math.Round((nextDraw - clock.Elapsed.TotalSeconds)*1000);
-                    if (wait > 0) Thread.Sleep(wait);
+                    frameTimer.Wait(nextDraw - clock.Elapsed.TotalSeconds);
                 }
             }
             yarn.Remove();
