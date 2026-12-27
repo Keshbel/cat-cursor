@@ -4,6 +4,10 @@
 
 A small animated companion follows your pointer. The Windows work in this fork explores how to keep it playful during everyday use and out of the way during games.
 
+![Six Windows heroes showing lightning, fire, ice, earthquakes, shadows and stardust](docs/windows-heroes.gif)
+
+_Movement trails and click effects rendered by the Windows app. Choose one hero at a time in the tray menu._
+
 **Project credits**
 [Didier B. (@brocketdesign)](https://github.com/brocketdesign) created [Cat Cursor](https://github.com/brocketdesign/cat-cursor), including the original Windows app and the macOS superheroes. The original project credits [bitan paul (@bitan_builds)](https://x.com/bitan_builds/status/2136065279038029899) for the concept. [@Keshbel](https://github.com/Keshbel) maintains this independent Windows fork.
 
