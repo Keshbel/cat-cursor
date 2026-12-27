@@ -19,7 +19,10 @@ sealed class Friends : IDisposable
     static readonly Style tabby = Style.Builtins.First(x => x.id == "marmalade");
 
     double elapsed, refresh, time, checkClock, greetingAt = -10;
-    int hour;
+    readonly PetHome home = new PetHome();
+    readonly Welcome welcome = new Welcome();
+    int hour, recipient=-1;
+    double reaction;
     Native.MONITORINFO monitor;
 
     void Trim(int keep)
@@ -34,6 +37,9 @@ sealed class Friends : IDisposable
     public void Reset()
     {
         Trim(0);
+        home.Dispose();
+        welcome.Reset();
+        reaction=0;
         elapsed = refresh = time = checkClock = 0;
         greetingAt = -10;
     }
@@ -47,8 +53,14 @@ sealed class Friends : IDisposable
 
     // Approach, wave in turn, then step back. Aim the greeting at the
     // main pet when it is parked, otherwise use a fixed safe margin.
-    internal static Style Look(int index,Style style) => index == 0 ? style.animal == Animal.fox ? tabby : fox :
-        style.animal == Animal.bunny ? tabby : bunny;
+    internal static Style Look(int index,Style style,Preferences settings=null)
+    {
+        string id=index==0?settings?.friendOne:settings?.friendTwo;
+        if(!string.IsNullOrEmpty(id))
+            foreach(var look in Style.Builtins) if(look.id==id)return look;
+        return index == 0 ? style.animal == Animal.fox ? tabby : fox :
+            style.animal == Animal.bunny ? tabby : bunny;
+    }
     internal static double Position(int index, int count, double left, double right, double size,
                            double anchor, double cycle, out float wave, out float speed)
     {
@@ -61,7 +73,7 @@ sealed class Friends : IDisposable
         return Math.Max(left + 65 * size, Math.Min(right - 65 * size, x));
     }
 
-    public void Step(double dt, Native.POINT at, double scale, Follower main, Settings s, Style style, bool detached, double alpha)
+    public void Step(double dt, Native.POINT at, double scale, Follower main, Settings s, Style style, bool detached, double alpha, Yarn yarn=null)
     {
         int count = Math.Min(2, Math.Max(0, s.friends));
         if (s.circadian && (checkClock -= dt) <= 0)
@@ -71,14 +83,20 @@ sealed class Friends : IDisposable
         }
         int local = s.circadian ? hour : -1;
         var a = main.anim;
+        a.idleLife.Treat=s.TreatFor(style.animal);
+        welcome.Step(dt,s.petWelcome);
+        bool hello=welcome.remaining>0;
+        bool showHome=(s.petBed || hello) && alpha>.01;
+        if(!showHome)home.Dispose();
+        bool drop=yarn?.Dropped==true && alpha>.01;
+        reaction=Math.Max(0,reaction-dt);
+        float returning=hello ? Wave(3-welcome.remaining) : 0;
         double cycle = time % (s.personality == 3 ? 12 : s.personality == 1 || s.personality == 4 ? 36 : 22);
         a.idleLife.Mood(s.personality, local, s.naps, main.calm, a.time,
-            count == 1 && detached && alpha > .01 ? Wave(cycle - 3.52) : 0);
-        if (count == 0)
-        {
-            if (guests[0] != null) Reset();
-            return;
-        }
+            max(returning,recipient==2 && reaction>0 ? Wave(1-reaction) :
+                count == 1 && detached && alpha > .01 ? Wave(cycle - 3.52) : 0));
+        if(count==0 && guests[0]!=null)Trim(0);
+        if(count==0 && !showHome && !(drop && detached))return;
         Trim(count);
         if (alpha <= .01)
         {
@@ -92,7 +110,7 @@ sealed class Friends : IDisposable
             (main.cue == Act.leftPaw || main.cue == Act.rightPaw || main.cue == Act.bothPaws))
             greetingAt = time;
         elapsed += dt;
-        if (elapsed < 1d / 18 && guests[0]?.visible == true) return;
+        if (!drop && elapsed < 1d / 18 && guests[0]?.visible == true) return;
         double delta = elapsed;
         elapsed = 0;
         if ((refresh -= delta) <= 0 || at.x < monitor.all.l || at.x >= monitor.all.r || at.y < monitor.all.t || at.y >= monitor.all.b)
@@ -110,12 +128,28 @@ sealed class Friends : IDisposable
         double anchor = s.restSide == 1 ? (left + right) * .5 : s.restSide == 2 ? left + margin : right - margin;
         bool sleep = s.naps && (a.act == Act.sleep || s.circadian && (local >= 22 || local < 6) && main.calm > 8);
         if (sleep) cycle = 0;
+        if(showHome)home.Show(anchor,monitor.work,main.size,scale,s.petName??"",s.petBed,hello,alpha);
+        if(drop)
+        {
+            var target=new DropTarget(yarn.X,yarn.Y,scale,monitor.work);
+            if(detached)target.Offer(2,main.pos.x,main.pos.y,main.size);
+            for(int i=0;i<count;i++)target.Offer(i,Position(i,count,left,right,size,anchor,cycle,out _,out _),y,size);
+            if(target.slot>=0)
+            {
+                recipient=target.slot;
+                reaction=1;
+                yarn.Catch(target.x,target.y);
+            }
+        }
         for (int i = 0; i < count; i++)
         {
             var guest = guests[i] ??= new Guest();
             var pet = guest.anim;
-            var look = Look(i,style);
+            var look = Look(i,style,s);
             double x = Position(i, count, left, right, size, anchor, cycle, out float wave, out float speed);
+            wave=max(wave,returning);
+            bool playing=recipient==i && reaction>0;
+            if(playing){wave=Wave(1-reaction);speed=0;}
             if (count == 1) wave = max(wave, Wave(time - greetingAt - .15));
             P2 aim = count == 1 ? main.pos :
                 new P2(Position(1-i, count, left, right, size, anchor, cycle, out _, out _), y);
@@ -123,9 +157,9 @@ sealed class Friends : IDisposable
             float direction = abs(speed) > 10 ? speed : (float)(aim.x - x);
             float heading = direction > 0 ? -.67f : -PI + .67f;
             pet.heading += wrapAngle(heading - pet.heading) * (1 - (float)Math.Exp(-9 * delta));
-            pet.play(sleep ? Act.sleep : abs(speed) > 10 ? Act.walk : Act.sit);
+            pet.play(sleep && !playing ? Act.sleep : abs(speed) > 10 ? Act.walk : Act.sit);
             pet.gait = clamp(abs(speed) / 50, 1, 2);
-            pet.idleLife.Mood(s.personality, local, s.naps, main.calm, pet.time, wave);
+            pet.idleLife.Mood(s.personality, local, s.naps && !playing, playing ? 0 : main.calm, pet.time, wave);
             IdleShowcase.Update(pet, look, aim, new P2(x, y), size, true, false, delta);
             // Animator springs integrate up to 50 ms per step.
             for (double d = delta; d > 0; d -= .05) pet.step((float)Math.Min(.05,d));
@@ -135,6 +169,29 @@ sealed class Friends : IDisposable
             guest.layer.Present((int)Math.Round(x * scale - Rig.OriginX*z),
                 (int)Math.Round(-y * scale + Rig.OriginY*z) - canvas.h, alpha);
             if (!guest.visible) { guest.layer.Show(true); guest.visible = true; }
+        }
+    }
+
+    // A handoff is possible only after releasing the explicitly spawned toy.
+    // Use the nearest body centre in physical pixels, even on a left-hand display.
+    internal sealed class DropTarget
+    {
+        readonly double px,py,scale;
+        readonly Native.RECT work;
+        double best=double.MaxValue;
+        internal double x,y;
+        internal int slot=-1;
+        public DropTarget(double px,double py,double scale,Native.RECT work)
+        {
+            this.px=px;this.py=py;this.scale=scale;this.work=work;
+        }
+        public void Offer(int index,double cx,double cy,double k)
+        {
+            double d=hypot(cx*scale-px,(-cy-38*k)*scale-py);
+            if(d>Math.Max(24,56*k)*scale || d>=best)return;
+            best=d;slot=index;
+            x=Math.Max(work.l+18*scale,Math.Min(work.r-18*scale,(cx+24*k)*scale));
+            y=Math.Max(work.t+18*scale,Math.Min(work.b-18*scale,(-cy-14*k)*scale));
         }
     }
 

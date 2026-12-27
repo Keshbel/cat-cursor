@@ -197,7 +197,7 @@ sealed partial class Studio : Window
     }
     readonly Powers powers = new Powers();
     Act? previewCue;
-    void Play(Act a) { autoSit = false; previewCue = a; act = a; Colours(); if (a == Act.play) anim.toys = Toys.Read(model.set.toy); anim.play(a, true); }
+    void Play(Act a) { autoSit = false; previewCue = a; act = a; Colours(); if (a == Act.play) anim.toys = model.set.ToyFor(model.Current.animal); anim.play(a, true); }
     /// The chosen design colours the whole window.
     void Colours()
     {
@@ -587,7 +587,7 @@ sealed partial class Studio : Window
         Check(L("cursor.login"), () => model.AtLogin, v => { try { model.AtLogin = v; } catch (Exception e) when (e is UnauthorizedAccessException || e is System.Security.SecurityException) { System.Windows.MessageBox.Show(this, L("cursor.loginRefused", "reason", e.Message), "Cat Cursor"); } Fill(); }); Line();
         Head(L("cursor.reactsTitle"));
         Note(string.Join("\n", new[] { "click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone" }.Select(k => L("reacts." + k))));
-        Note(L("cursor.shortcut", "keys", "Ctrl + Alt + Shift + C"));
+        if (!string.IsNullOrEmpty(c.toggleKey)) Note(L("cursor.shortcut", "keys", c.toggleKey));
     }
 
     void ToyTiles()

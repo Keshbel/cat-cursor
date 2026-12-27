@@ -10,7 +10,40 @@ sealed partial class Model
     string activeApp, ignoredApp, candidate, cachedName;
     IntPtr cachedHandle;
     uint cachedPid;
-    readonly uint ownPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+    static readonly uint ownPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+
+    static volatile string recentApp;
+    internal static bool RememberApp(string file,string cls,uint pid)
+    {
+        if (pid == 0 || pid == ownPid || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd" ||
+            cls == "NotifyIconOverflowWindow" || cls == "TopLevelWindowForOverflowXamlIsland" ||
+            cls == "#32768" || cls == "WorkerW" || cls == "Progman" || string.IsNullOrWhiteSpace(file) ||
+            !file.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)) return false;
+        recentApp = file;
+        return true;
+    }
+
+    // Only query on demand. The tray can briefly take focus before its menu opens.
+    internal static string ForegroundApp(bool allowLast)
+    {
+        var h = Native.GetForegroundWindow();
+        Native.GetWindowThreadProcessId(h,out uint pid);
+        var name = new StringBuilder(256);
+        GameMode.GetClassName(h,name,name.Capacity);
+        var file = Path.GetFileName(GameMode.ImagePath(pid));
+        return RememberApp(file,name.ToString(),pid) ? file : allowLast ? recentApp : null;
+    }
+
+    public void Exclude(string file, bool hide = true)
+    {
+        if (string.IsNullOrWhiteSpace(file)) return;
+        var old = set.exclusions;
+        if (old.Contains(file,StringComparer.OrdinalIgnoreCase) == hide) return;
+        set.exclusions = hide ? old.Concat(new[]{file}).ToArray() :
+            old.Where(x=>!string.Equals(x,file,StringComparison.OrdinalIgnoreCase)).ToArray();
+        SaveSoon();
+        Spoke?.Invoke(); // Rebuild an open exclusion list in Studio.
+    }
 
     public event Action RulesChanged;
     public void Rule(string key, int index)
@@ -27,7 +60,7 @@ sealed partial class Model
         SaveSoon();
     }
 
-    // Sample on the UI thread, even while the overlay is hidden. Ignore short
+    // Sample on the UI thread while the companion is active. Ignore short
     // transitions and the settings window so edits apply to the visible profile.
     public void CheckApp()
     {
@@ -44,6 +77,7 @@ sealed partial class Model
             cachedHandle = h; cachedPid = pid;
             cachedName = cls == "Progman" || cls == "WorkerW" ? DesktopKey :
                 Path.GetFileName(GameMode.ImagePath(pid)).ToLowerInvariant();
+            RememberApp(cachedName,cls,pid);
         }
         if (candidate == cachedName) ApplyApp(candidate);
         candidate = cachedName;

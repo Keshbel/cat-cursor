@@ -23,10 +23,20 @@ sealed partial class Studio
     void Navigation()
     {
         var row=new UniformGrid{Columns=2,Margin=new Thickness(0,0,-4,5)};
-        string[] labels={T("Поведение","Behavior"),T("Эффекты","Effects"),T("Пауза","Pause"),T("Профили и файлы","Profiles & files"),T("Питомцы","Pets"),T("Нагрузка","Performance")};
+        string[] labels={T("Поведение","Behavior"),T("Эффекты","Effects"),T("Пауза","Pause"),T("Профили и файлы","Profiles & files"),T("Питомцы","Pets"),T("Нагрузка","Performance"),
+            T("Инструменты","Tools"),T("Мой питомец","My pet"),T("Реакции","Reactions")};
+        if (mixer >= 3)
+        {
+            var pages = new ComboBox { ItemsSource=labels, SelectedIndex=mixer-3, FontSize=16, Padding=new Thickness(7), Margin=new Thickness(0,0,4,10) };
+            AutomationProperties.SetName(pages,T("Раздел настроек","Settings section"));
+            pages.SelectionChanged+=(o,e)=>{if(pages.SelectedIndex>=0 && pages.SelectedIndex+3!=mixer)OpenMixer(pages.SelectedIndex+3);};
+            side.Children.Add(pages);
+            return;
+        }
         for(int i=0;i<labels.Length;i++)
         {
             int page=i+3;
+            if(page==10) continue;
             row.Children.Add(Link(labels[i],()=>OpenMixer(page),mixer==page));
         }
         side.Children.Add(row);
@@ -49,6 +59,28 @@ sealed partial class Studio
                 grid.Children.Add(Link(labels[i],()=>{change(n);model.SaveSoon();OpenMixer(mixer);},n==active));
             }
             side.Children.Add(grid);
+        }
+        if(mixer==9) UtilityPage();
+        if(mixer==10) PetDetails();
+        if(mixer==11)
+        {
+            Toggle(T("Держаться в стороне","Keep clear of pointer"),()=>c.keepClear,v=>c.keepClear=v);
+            Note(T("Стрелка остаётся видимой. Питомец идёт сбоку и ставит лапку рядом с местом клика.","Keeps the arrow visible. Your pet walks alongside it and taps next to the click."));
+            Scale(T("Чувствительность к тряске","Shake sensitivity"),.5,2,()=>c.shakeSensitivity,v=>c.shakeSensitivity=v);
+            void Reaction(Act a,string ru,string en) => Toggle(T(ru,en),()=>c.React(a),v=>c.React(a,v));
+            Reaction(Act.fall,"Кружение при тряске","Spin on hard shake");
+            Reaction(Act.purr,"Мурлыканье","Purr on gentle shake");
+            Reaction(Act.roll,"Кувырки при прокрутке","Roll on scroll");
+            Head(T("Кнопки мыши","Mouse buttons"));
+            Reaction(Act.leftPaw,"Левая кнопка","Left click");
+            Reaction(Act.rightPaw,"Правая кнопка","Right click");
+            Reaction(Act.bothPaws,"Средняя кнопка","Middle click");
+            Reaction(Act.drag,"Перетаскивание","Dragging");
+            Head(T("Другие реакции","Other reactions"));
+            Reaction(Act.meow,"Смена громкости","Volume changes");
+            Reaction(Act.loading,"Курсор ожидания","Busy cursor");
+            Reaction(Act.stretch,"Потягивание","Stretch");
+            Reaction(Act.play,"Игра в покое","Idle play");
         }
         if(mixer==3 || mixer==7) SampleButton();
         if(mixer==3)
@@ -92,7 +124,7 @@ sealed partial class Studio
         if(mixer==5)
         {
             Toggle(L("cursor.game"),()=>c.autoGame,v=>c.autoGame=v);
-            Head(T("Быстрая пауза · Ctrl + Alt + Shift + P","Quick pause · Ctrl + Alt + Shift + P"));
+            Head(T("Быстрая пауза","Quick pause")+(string.IsNullOrEmpty(c.pauseKey) ? "" : " · "+c.pauseKey));
             int[] times={5,15,30};
             Choices(times.Select(n=>n+T(" мин"," min")).ToArray(),Array.IndexOf(times,c.pauseMinutes),i=>c.pauseMinutes=times[i]);
             var pause=Link("",()=>{model.Snooze(model.Snoozing ? 0 : c.pauseMinutes);OpenMixer(5);},true);
@@ -147,12 +179,14 @@ sealed partial class Studio
             files.Children.Add(Link(T("Экспорт","Export"),()=>Extras.Export(this,model)));
             side.Children.Add(files);
             Head(T("Обновления · ","Updates · ")+Extras.Current);
+            if(c.offline){ Note(T("Автономный режим. Измените его в разделе инструментов.","Offline mode. Change this in Tools.")); return; }
             Toggle(T("Проверять при запуске","Check at startup"),()=>c.autoUpdate,v=>c.autoUpdate=v);
             side.Children.Add(Link(T("Проверить обновления","Check for updates"),()=>Extras.Update(this,model)));
             Note(T("Источник — Keshbel/cat-cursor на GitHub. Архив скачивается по запросу. Установка вручную.","Updates come from Keshbel/cat-cursor on GitHub. Download on request and install manually."));
         }
         if(mixer==7)
         {
+            side.Children.Add(Link(T("Мой питомец","My pet"),()=>OpenMixer(10)));
             Toggle(T("Общение с питомцем","Interact with pet"),()=>c.interact,v=>c.interact=v);
             Note(T("Наведите мышь на питомца и зажмите левые Ctrl + Alt без клика. Подержите полсекунды, чтобы погладить, подождите секунду, чтобы покормить, или двигайте мышью, чтобы перенести.","Hover and hold left Ctrl + left Alt without clicking. Hold half a second to pet, wait a second to feed or move to carry."));
             Head(T("Характер","Personality"));
@@ -170,10 +204,11 @@ sealed partial class Studio
             Note(T("При работе от батареи — до 30 кадров в секунду. В покое питомец обновляется реже.","Limit rendering to 30 FPS on battery. Idle pets redraw less often."));
             Head(T("Основной процесс","Main process"));
             var stats=Note(T("Измеряем…","Measuring…"));
+            Note(T("Превышения — кадры, отрисовка которых заняла больше отведённого времени. При синхронизации с экраном ориентир — 16,7 мс. Задержка мыши не измеряется.","Overruns count frames rendered over budget. Display sync uses a 16.7 ms reference. Mouse latency is not measured."));
             stats.FontSize=15;stats.LineHeight=24;
             var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
             RuntimeStats meter=null;
-            timer.Tick+=(o,e)=>{if(IsActive && meter!=null)stats.Text=meter.Sample();};
+            timer.Tick+=(o,e)=>{if(IsActive && !Sounds.Paused && meter!=null)stats.Text=meter.Sample();};
             stats.Loaded+=(o,e)=>{meter=new RuntimeStats();timer.Start();};
             stats.Unloaded+=(o,e)=>{timer.Stop();meter=null;};
             Note(T("FPS показывает отрисовку основного питомца. GPU — самый загруженный движок процесса. Прочерк означает, что счётчик недоступен. Статистика остаётся на компьютере.","FPS measures the main pet. GPU shows the busiest engine of this process. A dash means no counter is available. Measurements stay on this PC."));
@@ -182,7 +217,7 @@ sealed partial class Studio
 
     internal void CaptureCompanion(string dir)
     {
-        for(int i=0;i<=8;i++)
+        for(int i=0;i<=11;i++)
         {
             if(i==1||i==2)continue;
             OpenMixer(i);UpdateLayout();

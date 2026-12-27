@@ -16,6 +16,7 @@ sealed class PowerLayer : IDisposable
     public bool Step(double dt, Style s, Follower f, double scale, double alpha, bool quiet, Settings options = null)
     {
         double k = f.size * f.shrink;
+        powers.Pressure = RuntimeStats.Pressure;
         powers.Step(dt, s, f.pos, k, f.anim.act, f.cue, f.tapPoint ?? Paw(f.pos, f.anim.heading, k), quiet: quiet, options: options);
         alpha *= options?.effectOpacity ?? 1;
         if (powers.Empty || alpha < 0.01) { Hide(); return false; }

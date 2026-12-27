@@ -55,17 +55,27 @@ static class Program
             var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
             var model = new Model(); var overlay = new Overlay(model); tray = new Tray(model, overlay, app);
             model.Toggled += () => { if (model.set.enabled) overlay.Start(); else overlay.Stop(); };
-            model.Daily(DateTime.Today);
+            // GameMode keeps watching for resume on the overlay thread.
+            bool Awake() => model.set.enabled && !overlay.paused && !model.Snoozing;
             var appRules = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-            appRules.Tick += (s,e) => model.CheckApp();
-            void UpdateTimer() => appRules.IsEnabled = model.set.appProfiles.Count > 0;
-            model.RulesChanged += UpdateTimer;
+            appRules.Tick += (s,e) => { if (Awake()) model.CheckApp(); };
+            void UpdateTimer() => appRules.IsEnabled = model.set.enabled && model.set.appProfiles.Count > 0;
+            model.RulesChanged += UpdateTimer; model.Toggled += UpdateTimer;
             UpdateTimer();
-            var daily = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-            daily.Tick += (s,e) => model.Daily(DateTime.Today); daily.Start();
+            bool startupUpdate = model.set.autoUpdate && !model.set.offline && Environment.GetEnvironmentVariable("CATCURSOR_DIR")==null;
+            // Allow initial foreground detection before any optional startup work.
+            var daily = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            daily.Tick += (s,e) => {
+                if (daily.Interval.TotalSeconds < 60) daily.Interval = TimeSpan.FromMinutes(1);
+                if (Awake())
+                {
+                    if (model.set.daily) model.Daily(DateTime.Today);
+                    if (startupUpdate) Extras.AutoUpdate(model);
+                }
+                startupUpdate = false;
+            };
             if (model.set.enabled) overlay.Start();
-            if(model.set.autoUpdate && Environment.GetEnvironmentVariable("CATCURSOR_DIR")==null)
-                app.Dispatcher.BeginInvoke(new Action(()=>Extras.AutoUpdate(model)));
+            daily.Start();
             if (!args.Contains("--background")) tray.OpenStudio();
             app.SessionEnding += (o, e) => { overlay.Stop(); model.Save(); };
             var wait = ThreadPool.RegisterWaitForSingleObject(show, (o, t) => app.Dispatcher.BeginInvoke(new Action(tray.OpenStudio)), null, -1, false);
@@ -97,21 +107,53 @@ sealed class Tray : NativeWindow, IDisposable
 {
     readonly Model model; readonly Overlay overlay; readonly System.Windows.Application app; readonly NotifyIcon icon; Studio studio; string drawn; IntPtr handle;
 
-    readonly bool pauseKey;
+    readonly Dictionary<int,string> bindings = new Dictionary<int,string>();
+    // Acquire new shortcuts before dropping any old ones. Reordering two actions
+    // uses the same registrations and a conflict leaves all old shortcuts active.
+    bool Bind(string[] keys, bool startup = false)
+    {
+        if (!Shortcuts.Valid(keys)) return false;
+        int id = 1;
+        var added = new List<int>();
+        foreach (var key in keys.Where(k => k != ""))
+        {
+            if (bindings.ContainsValue(key)) continue;
+            while (bindings.ContainsKey(id)) id++;
+            if (!Native.RegisterHotKey(Handle,id,0x4000 | Shortcuts.Modifiers(key),key[key.Length-1]))
+            {
+                if (startup) continue;
+                foreach (int i in added) Unbind(i);
+                return false;
+            }
+            added.Add(id); bindings.Add(id,key);
+        }
+        foreach (int i in bindings.Keys.Where(i=>!keys.Contains(bindings[i])).ToArray()) Unbind(i);
+        return true;
+    }
+    void Unbind(int id) { Native.UnregisterHotKey(Handle,id); bindings.Remove(id); }
+    string Display(string key) => bindings.ContainsValue(key) ? key : "";
     public Tray(Model m, Overlay o, System.Windows.Application a)
     {
         model = m; overlay = o; app = a; CreateHandle(new CreateParams());
-        Native.RegisterHotKey(Handle, 1, 0x4000 | 1 | 2 | 4, 'C');       // Ctrl + Alt + Shift + C
-        pauseKey = Native.RegisterHotKey(Handle,2,0x4000 | 1 | 2 | 4,'P');
+        model.BindKeys = keys => Bind(keys);
+        model.KeyActive = key => bindings.ContainsValue(key);
+        Bind(model.set.Keys(),true);
         icon = new NotifyIcon { Text = "Cat Cursor", ContextMenuStrip = new ContextMenuStrip { ImageScalingSize = new Size(28, 28) } };
         icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenStudio(); };
         icon.ContextMenuStrip.Opening += (s, e) => { Fill(icon.ContextMenuStrip.Items); e.Cancel = false; };
         Fill(icon.ContextMenuStrip.Items); Draw(); icon.Visible = true; model.Changed += Draw;
     }
-    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) {
-        if (m.WParam.ToInt32()==2) model.Snooze(model.Snoozing ? 0 : model.set.pauseMinutes);
-        else { model.Snooze(0); model.Toggle(!model.set.enabled); }
-    } base.WndProc(ref m); }
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x312 && bindings.TryGetValue(m.WParam.ToInt32(), out var key))
+        {
+            if (key == model.set.toggleKey) { model.Snooze(0); model.Toggle(!model.set.enabled); }
+            else if (key == model.set.pauseKey && model.set.enabled)
+                model.Snooze(model.Snoozing ? 0 : model.set.pauseMinutes);
+            else if (key == model.set.excludeKey) model.Exclude(Model.ForegroundApp(false));
+        }
+        base.WndProc(ref m);
+    }
 
     /// The icon follows the chosen style.
     void Draw()
@@ -123,13 +165,20 @@ sealed class Tray : NativeWindow, IDisposable
     {
         void Add(string t, Action a, bool on = false, string keys = null, bool ok = true) => l.Add(new ToolStripMenuItem(t, null, (s, e) => a()) { Checked = on, ShortcutKeyDisplayString = keys, Enabled = ok });
         l.Clear();
-        Add(Lang.L(model.set.enabled ? "menu.off" : "menu.on"), () => model.Toggle(!model.set.enabled), false, "Ctrl+Alt+Shift+C"); l.Add(new ToolStripSeparator());
+        Add(Lang.L(model.set.enabled ? "menu.off" : "menu.on"), () => model.Toggle(!model.set.enabled), false, Display(model.set.toggleKey)); l.Add(new ToolStripSeparator());
         string T(string ru,string en) => Lang.Now.code=="ru" ? ru : en;
         var pause = new ToolStripMenuItem(model.Snoozing ? T("Возобновить","Resume") : T("Пауза","Pause"));
         if(model.Snoozing) pause.Click += (o,e)=>model.Snooze(0);
         else foreach(int minutes in new[]{5,15,30}) pause.DropDownItems.Add(new ToolStripMenuItem(minutes+T(" мин"," min"),null,(o,e)=>{ model.set.pauseMinutes=minutes; model.SaveSoon(); model.Snooze(minutes); }));
-        if (pauseKey) pause.ShortcutKeyDisplayString="Ctrl+Alt+Shift+P";
+        pause.ShortcutKeyDisplayString=Display(model.set.pauseKey);
         pause.Enabled=model.set.enabled; l.Add(pause);
+        string file = Model.ForegroundApp(true);
+        if (!string.IsNullOrEmpty(file))
+        {
+            bool hidden = model.set.exclusions.Contains(file,StringComparer.OrdinalIgnoreCase);
+            Add(T("Скрывать в ","Hide in ") + file.Replace("&","&&"),
+                () => model.Exclude(file,!hidden), hidden, Display(model.set.excludeKey));
+        }
         var profiles = new ToolStripMenuItem(T("Профиль","Profile"));
         foreach(int i in Enumerable.Range(0,4)) profiles.DropDownItems.Add(new ToolStripMenuItem(Studio.ProfileName(i),null,(o,e)=>model.Profile(i)){Checked=i==model.set.profile});
         l.Add(profiles);
@@ -148,5 +197,5 @@ sealed class Tray : NativeWindow, IDisposable
         if (studio.WindowState == System.Windows.WindowState.Minimized) studio.WindowState = System.Windows.WindowState.Normal;
         studio.Show(); studio.Activate();
     }
-    public void Dispose() { Native.UnregisterHotKey(Handle, 1); if(pauseKey) Native.UnregisterHotKey(Handle,2); icon.Visible = false; icon.Dispose(); DestroyHandle(); }
+    public void Dispose() { foreach (int id in bindings.Keys.ToArray()) Unbind(id); icon.Visible = false; icon.Dispose(); DestroyHandle(); }
 }

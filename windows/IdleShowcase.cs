@@ -14,6 +14,8 @@ sealed class IdleShowcase
     float clock, phase, weight;
     public V2 Gaze { get; private set; }
     public bool Feeding;
+    public string Treat;
+    public bool Special => Feeding || greeting > 0 || weight > 0 || yawn > 0 || stretching;
     public bool Honey => Feeding || !dozing && !stretching && animal == Animal.bear && weight > .015f;
     public float Turn => !Feeding && !dozing && !stretching && animal == Animal.fox && weight > 0 ? 2 * PI * smooth((phase - .18f) / .64f) : 0;
 
@@ -159,7 +161,23 @@ sealed class IdleShowcase
     {
         var state = g.Save();
         g.TranslateTransform(paw.x, paw.y + 4);
-        if (Feeding && animal != Animal.bear)
+        if (Feeding && Treat == "fish")
+        {
+            Plaything.fish.Paint(g,0);
+            g.Restore(state);
+            return;
+        }
+        if (Feeding && Treat == "carrot")
+        {
+            using var leaf = new Pen(Color.ForestGreen,4) { EndCap=LineCap.Round };
+            for(int i=-1;i<=1;i++)g.DrawLine(leaf,0,5,i*6,13-abs(i)*2);
+            var shape = new[]{new PointF(-8,7),new PointF(8,7),new PointF(-3,-14)};
+            g.FillPolygon(Brushes.Orange,shape);
+            g.DrawPolygon(Pens.SaddleBrown,shape);
+            g.Restore(state);
+            return;
+        }
+        if (Feeding && (Treat ?? (animal == Animal.bear ? "honey" : "cookie")) != "honey")
         {
             using var biscuit = new SolidBrush(Style.Rgb("F1B461"));
             using var rimCookie = new Pen(Style.Rgb("75412F"), 1.5f);

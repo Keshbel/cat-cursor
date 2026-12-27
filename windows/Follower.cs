@@ -21,6 +21,9 @@ sealed class Follower
 {
     public readonly Animator anim = new Animator();
     public P2 pos = new P2(400, 400);
+    public Preferences reactions;
+    public int clearSide = 1;
+    bool Respond(Act act) => reactions?.React(act) ?? true;
     public double followSpeed = 1;
     public double size = 1;             // points per rig unit
     public bool allowSleep = true;
@@ -46,19 +49,25 @@ sealed class Follower
         double k = size * shrink; var act = anim.act;
 
         // Shake: several quick left-right reversals. Speed tells petting from shaking.
-        if (dx != 0)
+        bool input = m.left || m.right || m.other || m.leftClicks + m.rightClicks + m.otherClicks > 0 || m.scroll != 0;
+        double sensitivity = reactions?.shakeSensitivity ?? 1;
+        if (input || cooldown > 0 || (!Respond(Act.fall) && !Respond(Act.purr)))
+        {
+            reversals.Clear(); runX = dirX = 0;
+        }
+        else if (dx != 0)
         {
             if (dx * dirX < 0)
             {
-                if (Math.Abs(runX) > 14 && clock - runStart < 0.6) reversals.Add((clock, Math.Abs(runX) / Math.Max(0.01, clock - runStart)));
+                if (Math.Abs(runX) > 14 / sensitivity && clock - runStart < 0.6) reversals.Add((clock, Math.Abs(runX) / Math.Max(0.01, clock - runStart)));
                 runX = 0; runStart = clock;
             }
             if (runX == 0) runStart = clock - dt;
             runX += dx; dirX = dx;
         }
-        reversals.RemoveAll(r => clock - r.at > 1.3);
+        if (reversals.Count > 0) reversals.RemoveAll(r => clock - r.at > 1.3);
         Act? shake = null;
-        if (reversals.Count >= 5 && cooldown <= 0 && !m.left) { shake = reversals.Average(r => r.speed) > 1100 ? Act.fall : Act.purr; reversals.Clear(); cooldown = 3; }
+        if (reversals.Count >= Math.Round(5 / Math.Sqrt(sensitivity)) && cooldown <= 0 && !m.left) { shake = reversals.Average(r => r.speed) > 1100 ? Act.fall : Act.purr; reversals.Clear(); cooldown = 3; }
 
         // Where to look and stand: paws just behind the pointer.
         P2 to = new P2(m.p.x - pos.x, m.p.y - pos.y); double dist = hypot(to.x, to.y);
@@ -70,9 +79,7 @@ sealed class Follower
             wanted = (float)Math.Atan2(py / 0.62, px);
         }
         // Settle facing the viewer, so the body never hides what the pointer is on for long.
-        else if (idle > 0.35 && !m.left && act != Act.fall && act != Act.purr) wanted = cos(wanted) <= 0 ? -2.35f : -0.8f;
-        bool locked = (act == Act.fall || act == Act.purr) && !anim.finished;
-        if (!locked)
+        else if (idle > 0.35 && !m.left) wanted = cos(wanted) <= 0 ? -2.35f : -0.8f;
         {
             float turn = wrapAngle(wanted - anim.heading);
             // Turn around through the front, so the face stays in view.
@@ -81,17 +88,18 @@ sealed class Follower
             anim.heading = wrapAngle(anim.heading + now);
             anim.turnRate += (now / (float)dt - anim.turnRate) * (float)(1 - Math.Exp(-20 * dt));
         }
-        else anim.turnRate = 0;
         var g = Rig.ProjectGround(cos(anim.heading) * 33, sin(anim.heading) * 33);
         double ex = m.p.x - g.x * k - pos.x, ey = m.p.y - (g.y * k - 1) - pos.y, err = hypot(ex, ey), speed = 0;
         gap = dist;
-        // Busy spinning or purring: stay put, but glide along if the pointer leaves.
-        double pullIn = locked ? Math.Max(0, 1 - 90 / Math.Max(err, 1)) : 1;
-        if (pullIn > 0)
+        bool separate = reactions?.keepClear == true;
+        if (separate)
         {
-            double f = (1 - Math.Exp(-(m.left ? 22.0 : 11.0) * followSpeed * dt)) * pullIn;
-            pos.x += ex * f; pos.y += ey * f; speed = err * f / dt;
+            ex = m.p.x + clearSide * (76 * k + 10) - pos.x;
+            ey = m.p.y - 28 * k - pos.y;
+            err = hypot(ex,ey);
         }
+        double f = 1 - Math.Exp(-(m.left ? 22.0 : 11.0) * followSpeed * dt);
+        pos.x += ex * f; pos.y += ey * f; speed = err * f / dt;
         double unit = speed / k;        // rig units per second
         double push = (unit - velocity) * (1 - Math.Exp(-9 * dt)); velocity += push;
         anim.push = clamp((float)(push / dt) / 2200, -1, 1);
@@ -103,36 +111,34 @@ sealed class Follower
         scrollIdle = m.scroll != 0 ? 0 : scrollIdle + dt;
         bool moving = unit > 26 || err > 9 * k;
         void Hit(Act a) { anim.play(a, true); cue = a; }
-        if (shake is Act s)
-        {
-            if (s == Act.fall) { anim.heading = cos(anim.heading) <= 0 ? -2.75f : -0.4f; wanted = anim.heading; }
-            Hit(s);
-        }
-        else if (m.leftClicks > 0) Hit(Act.leftPaw);
-        else if (m.rightClicks > 0) Hit(Act.rightPaw);
-        else if (m.otherClicks > 0) Hit(Act.bothPaws);
-        else if (dragging) anim.play(Act.drag);
-        else if (m.volume is float v)
+        bool precise = moved > 0 && moved <= 180 * dt;
+        bool cancel = (act == Act.fall || act == Act.purr) && (precise || input || !Respond(act));
+        if (m.leftClicks > 0 && Respond(Act.leftPaw)) Hit(Act.leftPaw);
+        else if (m.rightClicks > 0 && Respond(Act.rightPaw)) Hit(Act.rightPaw);
+        else if (m.otherClicks > 0 && Respond(Act.bothPaws)) Hit(Act.bothPaws);
+        else if (dragging && Respond(Act.drag)) anim.play(Act.drag);
+        else if (shake is Act s && Respond(s)) Hit(s);
+        else if (m.volume is float v && Respond(Act.meow))
         {
             anim.loudness = v; bool again = act == Act.meow; Hit(Act.meow);
             if (again) anim.step(0.13f);        // already talking: skip the pop-in
         }
-        else if (act.Duration() != null && !anim.finished && !(moving && (act == Act.stretch || act == Act.wake) && dist > 70 * k)) { }
-        else if (scrollIdle < 0.32 && (Math.Abs(m.scroll) > 0 || act == Act.roll)) { if (act != Act.roll) cue = Act.roll; anim.play(Act.roll); }
+        else if (!cancel && Respond(act) && act.Duration() != null && !anim.finished && !(moving && (act == Act.stretch || act == Act.wake) && dist > 70 * k)) { }
+        else if (Respond(Act.roll) && (moved == 0 || m.scroll != 0) && scrollIdle < 0.32 && (Math.Abs(m.scroll) > 0 || act == Act.roll)) { if (act != Act.roll) cue = Act.roll; anim.play(Act.roll); }
         else if (moving)
         {
             if (act == Act.sleep && anim.t > 3 && dist < 90 * k) anim.play(Act.wake);
             else anim.play(unit > (act == Act.run ? 190 : 260) ? Act.run : Act.walk);
         }
-        else if (m.busy) anim.play(Act.loading);
+        else if (m.busy && Respond(Act.loading)) anim.play(Act.loading);
         else if (act == Act.sleep && idle < 0.1) anim.play(Act.wake);
         else if (idle > (toy == Plaything.none ? 40 : 80) && allowSleep) anim.play(Act.sleep);
-        else if (toy != Plaything.none && calm > playFrom)
+        else if (Respond(Act.play) && toy != Plaything.none && calm > playFrom)
         {
             anim.toys = toy;
             if (calm < playFrom + playFor) anim.play(Act.play); else { playFrom = calm + random(8, 14); playFor = random(14, 20); anim.play(Act.sit); }
         }
-        else if (idle > 6) { if (idle > nextStretch) { nextStretch = idle + random(14, 24); anim.play(Act.stretch, true); } else anim.play(Act.sit); }
+        else if (idle > 6) { if (Respond(Act.stretch) && idle > nextStretch) { nextStretch = idle + random(14, 24); anim.play(Act.stretch, true); } else anim.play(Act.sit); }
         else anim.play(Act.idle);
 
         anim.gait = anim.act == Act.run ? (float)Math.Min(3.4, Math.Max(2, unit / 120)) : (float)Math.Min(2.6, Math.Max(1.1, unit / 55));
@@ -141,7 +147,7 @@ sealed class Follower
 
         // A click can arrive before the follower catches up. Keep the impact at
         // the sampled pointer location while the paw lands, then resume pursuit.
-        if (anim.act != Act.leftPaw && anim.act != Act.rightPaw && anim.act != Act.bothPaws)
+        if (separate || anim.act != Act.leftPaw && anim.act != Act.rightPaw && anim.act != Act.bothPaws)
             tapPoint = null;
         else
         {

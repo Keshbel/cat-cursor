@@ -12,6 +12,9 @@ static class CompanionTest
         using var log=new StreamWriter(Path.Combine(dir,"checks.txt")){AutoFlush=true};
         void Check(string test,bool ok){log.WriteLine((ok?"PASS ":"FAIL ")+test);if(!ok)throw new InvalidOperationException(test);}
 
+        PerformanceTest.Verify();Check("renderer and particle budgets",true);
+        UtilityTest.Verify();Check("settings tools",true);
+        PetDetailsTest.Verify();Check("pet preferences",true);
         Friends.Verify();Check("friends and time",true);
         LooksTest.Verify();Check("looks and colors",true);
         Check("battery cap",RuntimeStats.Cap(0,true)==30 && RuntimeStats.Cap(120,true)==30 && RuntimeStats.Cap(120,false)==120);
@@ -38,13 +41,17 @@ static class CompanionTest
         var m=new Model();m.Speak("ru"); m.Select("santa");
         var c=m.set;c.size=58;c.sounds=false;c.soundVolume=.05;c.hidePointer=false;
         c.SetLevel(Act.roll,Animal.cat,0);
+        c.React(Act.fall,false);c.shakeSensitivity=.8;
         c.Strength(Power.fire,.35);m.Profile(1);
         Check("observer work preset",c.observer && !c.sounds);
         c.size=32;c.SetLevel(Act.roll,Animal.cat,.6);c.Strength(Power.fire,1);
         m.Profile(0);
         Check("restore personal", c.size==58 && !c.observer && c.Level(Act.roll,Animal.cat)==0 && c.Strength(Power.fire)==.35);
         m.Save();
-        var copy=new Model();copy.Profile(1);
+        var copy=new Model();
+        Check("per-profile reaction preferences", !copy.set.React(Act.fall) && copy.set.shakeSensitivity==.8);
+        c.React(Act.fall,true);c.shakeSensitivity=1;
+        copy.Profile(1);
         Check("saved work preferences",copy.set.size==32 && copy.set.Level(Act.roll,Animal.cat)==.6);
         m.Snooze(5);Check("temporary pause",m.Snoozing);m.Snooze(0);Check("resume",!m.Snoozing);
         c.daily=true; m.Daily(DateTime.Today);string id=c.selected;m.Daily(DateTime.Today);

@@ -5,7 +5,7 @@ using System.Threading;
 
 // Only preferences that should follow a profile live here. Application-wide
 // options such as updates, language and exclusions stay on Settings.
-class Preferences
+partial class Preferences
 {
     public string selected = "midnight", toy = "yarn";
     public bool discreet, autoGame = true, hidePointer = true, showDot = true, hideTyping = true, naps = true, sounds = true;
@@ -28,6 +28,8 @@ class Preferences
     static double Limit(double x,double min,double max) => double.IsNaN(x) ? min : Math.Max(min,Math.Min(max,x));
     public void Normalize()
     {
+        NormalizePets();
+        shakeSensitivity = Limit(shakeSensitivity,.5,2);
         restSide = Math.Max(0, Math.Min(2, restSide));
         adventureDelay = Math.Max(5, Math.Min(120, adventureDelay));
         friends = Math.Max(0, Math.Min(2, friends));

@@ -14,7 +14,10 @@ struct Spot { public V3 p; public float turn; public bool back; }
 static class Toys
 {
     public static readonly Plaything[] Real = { Plaything.yarn, Plaything.mouse, Plaything.feather, Plaything.fish };
-    public static Plaything Read(string s) => Enum.TryParse(s, out Plaything p) && Enum.IsDefined(typeof(Plaything), p) ? p : Plaything.yarn;
+    public static Plaything Read(string s) => s switch {
+        "none" => Plaything.none, "any" => Plaything.any, "mouse" => Plaything.mouse,
+        "feather" => Plaything.feather, "fish" => Plaything.fish, _ => Plaything.yarn
+    };
     public static Plaything Pick(this Plaything p) => p == Plaything.any ? Real[Math.Min(3, (int)random(0, 4))] : p == Plaything.none ? Plaything.yarn : p;
 
     /// One tap of the ball: from which side, how far along, and whether it flies up this time.

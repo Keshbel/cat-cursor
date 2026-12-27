@@ -32,7 +32,35 @@ sealed unsafe class Renderer
     public bool Software { get; private set; }
 
     IntPtr dev, ctx, vs, ps, cbU, cbP;
-    sealed class Target { public int w, h; public IntPtr tex, rtv, staging; public long used; }
+    internal long CacheHits { get; private set; }
+    [DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)]
+    static extern int memcmp(void* a, void* b, UIntPtr bytes);
+
+    // Reuse the readback texture, never the caller's bitmap (which may have GDI effects).
+    // Only the six resident target sizes keep a key. Device resets evict all of them.
+    sealed class Target
+    {
+        public int w, h;
+        public IntPtr tex, rtv, staging;
+        public long used;
+        readonly byte[] key = new byte[sizeof(Uniforms) + 100 * sizeof(Prim)];
+        bool valid;
+
+        public bool Matches(Uniforms* u, Prim* pr, int count)
+        {
+            int length = sizeof(Prim) * count;
+            fixed (byte* start = key)
+            {
+                // view.z includes the primitive count.
+                if (valid && memcmp(start, u, (UIntPtr)sizeof(Uniforms)) == 0 &&
+                    memcmp(start + sizeof(Uniforms), pr, (UIntPtr)length) == 0) return true;
+                System.Buffer.MemoryCopy(u, start, sizeof(Uniforms), sizeof(Uniforms));
+                System.Buffer.MemoryCopy(pr, start + sizeof(Uniforms), length, length);
+                valid = true;
+                return false;
+            }
+        }
+    }
     readonly List<Target> targets = new List<Target>(); long clock;
 
     [StructLayout(LayoutKind.Sequential)] struct Tex2D { public int w, h, mips, array, format, sampleCount, sampleQuality, usage, bind, cpu, misc; }
@@ -82,7 +110,9 @@ sealed unsafe class Renderer
     static void Free(Target t) { Release(ref t.rtv); Release(ref t.tex); Release(ref t.staging); }
     Target For(int w, int h)
     {
-        var t = targets.Find(x => x.w == w && x.h == h);
+        Target t = null;
+        foreach (var candidate in targets)
+            if (candidate.w == w && candidate.h == h) { t = candidate; break; }
         if (t == null)
         {
             if (targets.Count >= 6) { targets.Sort((a, b) => a.used.CompareTo(b.used)); Free(targets[0]); targets.RemoveAt(0); }
@@ -110,6 +140,9 @@ sealed unsafe class Renderer
     {
         var u = f.u; int n = Math.Min(100, f.prims.Count);
         u.view.x = scale; u.view.y = to.h; u.view.z = n; u.headC.x -= ox; u.headC.y -= oy;
+        // cat.hlsl only reads the clock for spiralling eyes. Animated geometry
+        // has already been computed by Rig.Build and is compared in full below.
+        if (u.p1.z != (int)EyeMode.dizzy) u.view.w = 0;
         Prim* pr = stackalloc Prim[100];
         for (int i = 0; i < n; i++)
         {
@@ -117,18 +150,22 @@ sealed unsafe class Renderer
             q.a.x -= ox; q.a.y -= oy; q.b.x -= ox; q.b.y -= oy; q.sh.x -= ox; q.sh.y -= oy; q.sh.z -= ox; q.sh.w -= oy; pr[i] = q;
         }
         Target t; try { t = For(to.w, to.h); } catch (InvalidOperationException) { return false; }
-        var update = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, IntPtr, void*, uint, uint, void>)Fn(ctx, 48);
-        update(ctx, cbU, 0, IntPtr.Zero, &u, 0, 0); update(ctx, cbP, 0, IntPtr.Zero, pr, 0, 0);
-        IntPtr rtv = t.rtv; IntPtr* cbs = stackalloc IntPtr[2]; cbs[0] = cbU; cbs[1] = cbP;
-        var v = new Viewport { w = to.w, h = to.h, max = 1 };
-        ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, IntPtr, void>)Fn(ctx, 33))(ctx, 1, &rtv, IntPtr.Zero);
-        ((delegate* unmanaged[Stdcall]<IntPtr, uint, Viewport*, void>)Fn(ctx, 44))(ctx, 1, &v);
-        ((delegate* unmanaged[Stdcall]<IntPtr, int, void>)Fn(ctx, 24))(ctx, 4);
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, void>)Fn(ctx, 11))(ctx, vs, IntPtr.Zero, 0);
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, void>)Fn(ctx, 9))(ctx, ps, IntPtr.Zero, 0);
-        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>)Fn(ctx, 16))(ctx, 0, 2, cbs);
-        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, void>)Fn(ctx, 13))(ctx, 3, 0);
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Fn(ctx, 47))(ctx, t.staging, t.tex);
+        if (t.Matches(&u, pr, n)) CacheHits++;
+        else
+        {
+            var update = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, IntPtr, void*, uint, uint, void>)Fn(ctx, 48);
+            update(ctx, cbU, 0, IntPtr.Zero, &u, 0, 0); update(ctx, cbP, 0, IntPtr.Zero, pr, 0, 0);
+            IntPtr rtv = t.rtv; IntPtr* cbs = stackalloc IntPtr[2]; cbs[0] = cbU; cbs[1] = cbP;
+            var v = new Viewport { w = to.w, h = to.h, max = 1 };
+            ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, IntPtr, void>)Fn(ctx, 33))(ctx, 1, &rtv, IntPtr.Zero);
+            ((delegate* unmanaged[Stdcall]<IntPtr, uint, Viewport*, void>)Fn(ctx, 44))(ctx, 1, &v);
+            ((delegate* unmanaged[Stdcall]<IntPtr, int, void>)Fn(ctx, 24))(ctx, 4);
+            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, void>)Fn(ctx, 11))(ctx, vs, IntPtr.Zero, 0);
+            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, void>)Fn(ctx, 9))(ctx, ps, IntPtr.Zero, 0);
+            ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>)Fn(ctx, 16))(ctx, 0, 2, cbs);
+            ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, void>)Fn(ctx, 13))(ctx, 3, 0);
+            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Fn(ctx, 47))(ctx, t.staging, t.tex);
+        }
         Mapped m;
         if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, uint, Mapped*, int>)Fn(ctx, 14))(ctx, t.staging, 0, 1, 0, &m) < 0) return false;
         for (int y = 0; y < to.h; y++) System.Buffer.MemoryCopy((byte*)m.data + y * m.row, (byte*)to.bits + y * to.w * 4, to.w * 4, to.w * 4);

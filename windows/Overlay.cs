@@ -76,7 +76,7 @@ sealed class Overlay
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
     }
     public void Stop() { if (thread == null) return; stop = true; if (Thread.CurrentThread != thread) thread.Join(3000); thread = null; HasYarn = false; SystemPointer.Restore(); }
-    public void ToggleYarn() => todo.Enqueue(() => { if (yarn.Present) yarn.Remove(); else yarn.Toss(); });
+    public void ToggleYarn() => todo.Enqueue(() => { if (yarn.Present) yarn.Remove(); else yarn.Toss(model.set.ToyFor(model.Current.animal)); });
 
     // Wake immediately on raw mouse input instead of sleeping through a tap.
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -126,7 +126,7 @@ sealed class Overlay
                     if (!paused)
                     {
                         Sounds.Paused = true;
-                        win.Show(false); friends.Reset(); trail.Reset(); yarn.Remove(); HasYarn = false;
+                        win.Show(false); life = new DesktopLife(); friends.Reset(); trail.Reset(); yarn.Remove(); HasYarn = false;
                         SystemPointer.Restore(); pointer = "";
                         ears.Listen(false);
                         if (precise) { Native.timeEndPeriod(1); precise = false; }
@@ -155,6 +155,16 @@ sealed class Overlay
 
                 if (slow > 0.2)     // things that only need checking a few times a second
                 {
+                    if (model.set.keepClear)
+                    {
+                        var info = new Native.MONITORINFO { size = 40 };
+                        if (Native.GetMonitorInfo(Native.MonitorFromPoint(at, 2), ref info))
+                        {
+                            double margin = (140 * model.set.size / 100 + 12) * S;
+                            if (at.x > info.all.r - margin) follower.clearSide = -1;
+                            else if (at.x < info.all.l + margin) follower.clearSide = 1;
+                        }
+                    }
                     slow = 0; swapped = Native.GetSystemMetrics(23) != 0;
                     double s2 = Native.Scale(at); if (s2 != S) { trail.Reset(); follower.jump(new P2(follower.pos.x * S / s2, follower.pos.y * S / s2)); S = s2; }     // moved to a screen with another zoom level
                     var v = SystemVolume.Read(); if (v is float a && volume is float b && Math.Abs(a - b) > 0.004f) said = a; volume = v;
@@ -178,8 +188,9 @@ sealed class Overlay
                 if (typed && !deaf && model.set.hideTyping && follower.idle > 0.3) typing = true;
                 ears.left = ears.right = ears.other = ears.events = 0; ears.scroll = 0;
 
-                double k = model.set.size / 100; follower.size = k; follower.allowSleep = model.set.naps; follower.toy = Toys.Read(model.set.toy);
-                bool discreet = script == null && model.set.discreet && !model.set.hidePointer;
+                double k = model.set.size / 100; follower.size = k; follower.allowSleep = model.set.naps; follower.toy = model.set.ToyFor(model.Current.animal);
+                follower.reactions = model.set;
+                bool discreet = script == null && model.set.discreet && (!model.set.hidePointer || model.set.keepClear);
                 var was = follower.pos;
                 bool detached = script == null && life.Step(dt,m,S,follower,model.set,model.Current);
                 if (script != null) follower.step(dt,m);
@@ -188,7 +199,7 @@ sealed class Overlay
                 if (follower.idle < 0.05 || deaf || !model.set.hideTyping || !discreet && follower.calm > 30 && follower.anim.act == Act.play) typing = false;     // long over: come back and play
 
                 // The arrow becomes the dot. Asked again now and then, because Windows reloads its pointers when the theme changes.
-                string want = script != null || !model.set.hidePointer || away || detached || attentionAlpha < 1 ? "own" : (model.set.showDot && !typing ? "dot" : "none") + S;
+                string want = script != null || !model.set.hidePointer || model.set.keepClear || away || detached || attentionAlpha < 1 ? "own" : (model.set.showDot && !typing ? "dot" : "none") + S;
                 if (want != pointer || raise > 2) { if (want == "own") SystemPointer.Restore(); else SystemPointer.Replace(want.StartsWith("dot"), S); pointer = want; }
                 if (raise > 2) raise = 0;
 
@@ -197,11 +208,15 @@ sealed class Overlay
                 double z = S * k * follower.shrink, x0 = follower.pos.x * S - Rig.OriginX * z, y0 = -follower.pos.y * S + Rig.OriginY * z;
                 int left = (int)Math.Floor(x0), bottom = (int)Math.Ceiling(y0), w = (int)Math.Ceiling(Rig.CanvasW * z) + 1, h = (int)Math.Ceiling(Rig.CanvasH * z) + 1;
                 var style = model.Current;
+                bool saving = script == null && RuntimeStats.BatterySaver(model.set);
+                int cap = RuntimeStats.Cap(model.set.fps, saving);
+                long renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (detached) trail.Reset();
                 else if (trail.Step(dt, style, follower, S, fade * model.set.opacity, fade < 0.5,model.set)) win.Raise();
                 bool quiet = follower.idle > 1.5 && M.hypot(follower.pos.x - was.x, follower.pos.y - was.y) < 0.05 && !trail.Visible && !yarn.Moving && follower.anim.act != Act.play;
-                bool saving = script == null && RuntimeStats.BatterySaver(model.set);
-                if (script == null) friends.Step(dt, at, S, follower, model.set, style, detached, fade * model.set.opacity);
+                if (script == null) friends.Step(dt, at, S, follower, model.set, style, detached, fade * model.set.opacity, yarn);
+                int fps = FramePacer.Rate(cap, follower.idle, detached || trail.Visible || yarn.Moving ||
+                    m.left || m.right || m.other || follower.anim.act != Act.idle && follower.anim.act != Act.sit && follower.anim.act != Act.sleep);
                 bool still = quiet && !m.left && !m.right && Math.Abs(target - fade) < .005 &&
                     (follower.anim.act == Act.sleep || follower.anim.act == Act.sit || follower.anim.act == Act.idle);
                 if (fade <= .01 && script == null)
@@ -216,96 +231,28 @@ sealed class Overlay
                     // reacting pet immediately goes back to the configured rate.
                     nextDraw = now + (follower.anim.act == Act.sleep ? .15 :
                         saving ? .12 : detached || follower.idle < 3 ? .042 : .083);
-                    RuntimeStats.Frame();
                     var c = win.Canvas(w, h); Still.Live(c, follower.anim, style, (float)z, (float)((left - x0) / z), (float)((y0 - bottom) / z));
-                    win.Present(left, bottom - h, fade * model.set.opacity); watch?.Invoke(scripted, c, follower);
+                    win.Present(left, bottom - h, fade * model.set.opacity); RuntimeStats.Frame(renderStart, fps); watch?.Invoke(scripted, c, follower);
                 }
 
                 yarn.Step(dt, at, m.left, S); HasYarn = yarn.Present;
 
                 // Keep sampling input between idle renders. Never throttle scripted tests.
-                int fps = RuntimeStats.Cap(model.set.fps, saving);
                 if (script != null) Thread.Sleep(8);
                 else if (still || fade < 0.01)
                 {
                     Rest(fade < .01 || follower.anim.act == Act.sleep ? 80u : 47u);
                     continue;
                 }
-                else if (quiet) Thread.Sleep(26);
+                else if (quiet && (fps == 0 || fps > 38)) { Rest(26); continue; }
                 else if (fps == 0 && Native.DwmFlush() != 0) Thread.Sleep(15);
 
                 if (script == null && fps > 0) {
                     int wait = (int)Math.Ceiling(1000.0/fps - (clock.Elapsed.TotalSeconds-now)*1000);
-                    if (wait>0) Thread.Sleep(wait);
+                    if (wait>0) { if (fps != cap) Rest((uint)wait); else Thread.Sleep(wait); }
                 }
             }
             yarn.Remove();
         }
-    }
-}
-
-/// A ball of yarn that lives on the screen. Drag it, throw it, or let the cat bump into it. Screen pixels, y down.
-sealed class Yarn
-{
-    sealed class Ball : Layer
-    {
-        public Action grab, away; public Ball() : base(true) { }
-        protected override void WndProc(ref Message m) { if (m.Msg == 0x201) grab(); else if (m.Msg == 0x204) { away(); return; } base.WndProc(ref m); }
-    }
-    Ball win; double x, y, vx, vy, spin, lx, ly, S = 1; bool grabbed, gone, red;
-    const double R = 17;
-    public bool Present => win != null;
-    public bool Moving => win != null && (grabbed || M.hypot(vx, vy) > 3);
-
-    public void Toss()
-    {
-        Native.GetCursorPos(out var p); S = Native.Scale(p); gone = false;
-        if (win == null) win = new Ball { grab = () => { grabbed = true; vx = vy = 0; }, away = () => gone = true };
-        x = lx = p.x; y = ly = p.y; vx = M.random(380, 620) * (M.random(0, 1) < 0.5 ? 1 : -1) * S; vy = M.random(-300, 300) * S;
-        Paint(); win.Show(true); win.Raise();
-    }
-    public void Remove() { win?.Dispose(); win = null; grabbed = false; }
-
-    public void Step(double dt, Native.POINT p, bool held, double scale)
-    {
-        if (win == null) return;
-        if (gone) { Remove(); return; }
-        double px = (p.x - lx) / dt, py = (p.y - ly) / dt, r = R * S; lx = p.x; ly = p.y; bool was = Moving;
-        if (grabbed)
-        {
-            if (held) { vx += (px - vx) * 0.35; vy += (py - vy) * 0.35; spin += (p.x - x) / r; x = p.x; y = p.y; }
-            else { grabbed = false; double s = M.hypot(vx, vy), top = 1600 * S; if (s > top) { vx *= top / s; vy *= top / s; } }
-        }
-        else
-        {
-            double ox = x - p.x, oy = y - p.y, d = M.hypot(ox, oy), sp = M.hypot(px, py);
-            if (!held && d < r + 4 && sp > 420 * S) { double n = Math.Max(d, 1), push = Math.Min(700 * S, sp * 0.45); vx = ox / n * push * 0.4 + px / sp * push; vy = oy / n * push * 0.4 + py / sp * push; }
-            x += vx * dt; y += vy * dt; spin += vx * dt / r; double f = Math.Exp(-1.5 * dt); vx *= f; vy *= f;
-            if (M.hypot(vx, vy) < 3) vx = vy = 0;
-            var i = new Native.MONITORINFO { size = 40 }; Native.GetMonitorInfo(Native.MonitorFromPoint(new Native.POINT { x = (int)x, y = (int)y }, 2), ref i); var b = i.work;
-            if (x < b.l + r) { x = b.l + r; vx = Math.Abs(vx) * 0.7; } if (x > b.r - r) { x = b.r - r; vx = -Math.Abs(vx) * 0.7; }
-            if (y < b.t + r) { y = b.t + r; vy = Math.Abs(vy) * 0.7; } if (y > b.b - r) { y = b.b - r; vy = -Math.Abs(vy) * 0.7; }
-        }
-        if (Moving || was || red != Model.Red) Paint();
-    }
-    void Paint()
-    {
-        red = Model.Red; int n = (int)(64 * S); var c = win.Canvas(n, n); c.Clear();
-        using (var g = Graphics.FromImage(c.bmp)) using (var gold = new SolidBrush(Style.Rgb(red ? "C23A54" : "E5B437"))) using (var ground = new SolidBrush(Color.FromArgb(36, 0, 0, 0)))
-        using (var white = new Pen(Color.White, 4.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) using (var thread = new Pen(gold, 2) { StartCap = LineCap.Round, EndCap = LineCap.Round }) using (var dark = new Pen(Style.Rgb(red ? "8E2239" : "B98A1E"), 1.1f)) using (var clip = new GraphicsPath())
-        {
-            Effects.Setup(g, n, (float)S); const float r = 16;
-            g.FillEllipse(ground, 20, 11, 34, 11);
-            g.DrawBezier(white, 38, 18, 48, 8, 52, 22, 61, 15); g.FillEllipse(Brushes.White, 32 - r - 1.8f, 32 - r - 1.8f, 2 * r + 3.6f, 2 * r + 3.6f); g.DrawBezier(thread, 38, 18, 48, 8, 52, 22, 61, 15);
-            g.FillEllipse(gold, 32 - r, 32 - r, 2 * r, 2 * r);
-            clip.AddEllipse(32 - r + 0.4f, 32 - r + 0.4f, 2 * r - 0.8f, 2 * r - 0.8f); g.SetClip(clip);
-            foreach (var (turn, lines) in new[] { (0.5, 5), (-1.0, 4), (2.2, 4) })
-            {
-                var st = g.Save(); g.TranslateTransform(32, 32); g.RotateTransform((float)((turn - spin) * 57.29578));
-                for (int i = 0; i < lines; i++) { float q = 3 + i * 3.2f; g.DrawBezier(dark, -r, q - 5, -r / 3, q + 3, r * 0.23f, q + 3.7f, r * 0.7f, q - 3); }
-                g.Restore(st);
-            }
-        }
-        win.Present((int)(x - n / 2.0), (int)(y - n / 2.0), 1);
     }
 }

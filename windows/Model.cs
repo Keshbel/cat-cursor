@@ -19,7 +19,7 @@ static class Store
     }
 }
 
-sealed class Settings : Preferences
+sealed partial class Settings : Preferences
 {
     public const int MinSize = 24, MaxSize = 150;
     public string language = "", look = "yarn", lastDay = "";
@@ -63,7 +63,7 @@ sealed partial class Model
     {
         var js = new JavaScriptSerializer(); string s = Path.Combine(Store.Folder, "settings.json"), l = Path.Combine(Store.Folder, "styles.json");
         try { if (File.Exists(s)) set = js.Deserialize<Settings>(File.ReadAllText(s)) ?? set; } catch (Exception e) when (e is ArgumentException || e is InvalidOperationException || e is IOException) { }
-        set.Normalize();
+        set.Normalize(); set.NormalizeKeys();
         set.exclusions ??= Array.Empty<string>();
         if (set.pauseMinutes != 5 && set.pauseMinutes != 15 && set.pauseMinutes != 30) set.pauseMinutes = 15;
         if (set.profile < 0 || set.profile > 3) set.profile = 0;

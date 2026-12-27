@@ -114,6 +114,7 @@ sealed class GameMode
             GetClassName(hwnd, cls, cls.Capacity);
             string path = image(hwnd,pid);
             currentFile = Path.GetFileName(path);
+            Model.RememberApp(currentFile,cls.ToString(),pid);
             var result = Classify(path, cls.ToString());
             excluded = result == false; game = result == true;
         }

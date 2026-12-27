@@ -70,6 +70,39 @@ static class SelfTest
             int stalls = 0, busy = 0; double far = 0; for (int i = 0; i < 100; i++) { double q = i / 60.0 * 2.2; var p = f.pos; f.step(1 / 60.0, At(500 + 400 * Math.Sin(q), 900 - 400 * Math.Cos(q))); if (f.anim.act == a) busy++; if (i > 30) { far = Math.Max(far, f.gap); if (M.hypot(f.pos.x - p.x, f.pos.y - p.y) < 2) stalls++; } }
             Check("glides along while " + n, stalls == 0 && busy == 100 && far < 260, $"{stalls} stalls, {busy} frames, {far:0} away");
         }
+        foreach (var trick in new[] { Act.fall, Act.purr, Act.roll })
+        {
+            f = Fresh(); f.size = .58;
+            var baseline = Fresh(); baseline.size = .58;
+            for (int i=0;i<90;i++) { f.step(1d/60,At(500,500)); baseline.step(1d/60,At(500,500)); }
+            f.anim.play(trick,true);
+            for (int i=1;i<=30;i++)
+            {
+                var m = At(500+2*i,500); f.step(1d/60,m); baseline.step(1d/60,m);
+                if (i==1) Check("fine motion interrupts "+trick, f.anim.act!=trick);
+            }
+            Check("no dead zone "+trick, Math.Abs(f.pos.x-baseline.pos.x)<.001);
+        }
+        foreach (var action in new[] {Act.leftPaw, Act.rightPaw, Act.bothPaws, Act.roll})
+        {
+            var input = At(500,500);
+            if(action==Act.leftPaw) input.leftClicks=1;
+            if(action==Act.rightPaw) input.rightClicks=1;
+            if(action==Act.bothPaws) input.otherClicks=1;
+            if(action==Act.roll) input.scroll=1;
+            f = Fresh(); f.anim.play(Act.fall,true);
+            f.step(1d/60,input);
+            Check("interrupt spin with "+action, f.cue==action && (action==Act.roll || f.tapPoint?.x==500));
+            f = Fresh(); f.reactions=new Preferences(); f.reactions.React(action,false); f.step(1d/60,input);
+            Check("mute reaction "+action, f.cue==null && f.tapPoint==null);
+        }
+        f = Fresh(); f.reactions=new Preferences {shakeSensitivity=.5};
+        Check("low sensitivity rejects short shakes", !Go(.82,f,(t,i)=>At(500+150*Math.Sin(t*2*Math.PI*4),500)).Contains(Act.fall));
+        f = Fresh(); f.reactions=new Preferences{keepClear=true}; f.reactions.React(Act.fall,false);
+        Check("spin disabled",!Go(1.6,f,(t,i)=>At(500+150*Math.Sin(t*2*Math.PI*4),500)).Contains(Act.fall));
+        Go(1,f,(t,i)=>At(500,500)); Check("pointer clearance", f.pos.x>500 + 70*f.size);
+        Check("adaptive frame pacing", FramePacer.Rate(120,.5,false)==45 && FramePacer.Rate(30,.5,false)==30 &&
+            FramePacer.Rate(120,1,false)==30 && FramePacer.Rate(120,0,false)==120 && FramePacer.Rate(0,1,true)==0);
         f = Fresh(); s = Go(60, f, (t, i) => At(500, 500)); Check("sits, then sleeps", s.Contains(Act.sit) && f.anim.act == Act.sleep); Check("wakes", Go(0.3, f, (t, i) => At(530, 500)).Contains(Act.wake));
         f = Fresh(); f.allowSleep = false; Check("no nap when off", !Go(60, f, (t, i) => At(500, 500)).Contains(Act.sleep));
         Follower Left(Plaything toy) { var q = Fresh(); q.toy = toy; return q; }

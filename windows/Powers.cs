@@ -36,6 +36,12 @@ sealed class Powers
     readonly double[,] noise = new double[4, 64];
     readonly (P2 p, double fade)[] path = new (P2, double)[62];
     static readonly int[] heights = { 50, 34, 20, 8 };
+    // Desktop-only pressure level. Previews and offline captures retain full fidelity.
+    internal int Pressure;
+    int ParticleLimit => 256 >> Pressure;
+    int ArcLimit => 48 >> Pressure;
+    internal int ParticleCount => bits.Count;
+    internal int ArcCount => arcs.Count;
     Power kind;
     double strength = 1;
     double clock, owed, nextIdle = 1.5, strandAt = -1;
@@ -61,6 +67,12 @@ sealed class Powers
         var power = s.animal == Animal.picture ? Power.none : s.hero;
         strength = options?.Strength(power) ?? 1;
         if (strength <= 0 || options?.effectOpacity == 0) { Clear(); return; }
+        if (Pressure > 0)
+        {
+            strength *= Pressure == 1 ? .65 : .35;
+            if (bits.Count > ParticleLimit) bits.RemoveRange(0, bits.Count - ParticleLimit);
+            if (arcs.Count > ArcLimit) arcs.RemoveRange(0, arcs.Count - ArcLimit);
+        }
         k *= options?.effectSize ?? 1;
         if (options?.trails == false) trail.Clear();
         if (kind != power || k <= 0) { Clear(); kind = power; }
@@ -149,7 +161,7 @@ sealed class Powers
     void Add(Shape shape, P2 p, double k, double vx, double vy, double life, double radius, double grow, Color color,
              double turn = 0, double spin = 0, double floor = 0)
     {
-        if (bits.Count == 256) bits.RemoveRange(0, 16);
+        if (bits.Count == ParticleLimit) bits.RemoveRange(0, 16);
         bits.Add(new Bit { shape = shape, p = p, v = new P2(vx*k, vy*k), life = life, radius = radius*k,
                            grow = grow, color = color, turn = turn, spin = spin, floor = floor });
     }
@@ -185,7 +197,7 @@ sealed class Powers
         double dx = end.x-p.x, dy = end.y-p.y, l = Max(1,M.hypot(dx,dy));
         for (int i = 1; i < n; i++)
             points[i] = Offset(Offset(p,dx,dy,(double)i/n),-dy,dx,R(-1,1)*Min(9*k,l*.2)/l);
-        if (arcs.Count == 48) arcs.RemoveAt(0);
+        if (arcs.Count == ArcLimit) arcs.RemoveAt(0);
         arcs.Add(new Arc { points = points, life = life, color = color, width = width });
     }
 
@@ -268,15 +280,16 @@ sealed class Powers
                 for (int j = 0; j < 64; j++) noise[n,j] = R(-1,1);
         }
         int count = 0;
+        int samples = Pressure == 0 ? path.Length : Pressure == 1 ? 44 : 28;
         double carry = 0;
-        for (int i = trail.Count-1; i > 0 && count < path.Length; i--)
+        for (int i = trail.Count-1; i > 0 && count < samples; i--)
         {
             if (!trail[i].fast) continue;
             var a = trail[i].p; var b = trail[i-1].p;
             double dx = b.x-a.x, dy = b.y-a.y, len = M.hypot(dx,dy);
             if (len >= 900) break;
             if (len <= .01) continue;
-            while (carry <= len && count < path.Length)
+            while (carry <= len && count < samples)
             {
                 path[count++] = (Offset(a,dx,dy,carry/len), Max(0,1-(clock-trail[i].t)/.34));
                 carry += 13*k;

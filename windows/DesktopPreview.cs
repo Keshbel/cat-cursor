@@ -86,8 +86,9 @@ sealed partial class DesktopLife
                     pal.play(Math.Abs(speed)>10?Act.walk:Act.sit);
                     pal.idleLife.Mood(options.personality,-1,false,0,pal.time,wave);
                     pal.step((float)elapsed);
-                    Pet(pal,Friends.Look(i,style),x,-296,.56);
+                    Pet(pal,Friends.Look(i,style,options),x,-296,.56);
                 }
+                if(options.petBed) PetHome.Draw(g,sample.restSide==0?355:sample.restSide==1?218:81,300,.86f);
                 Pet(lead.anim,style,lead.pos.x,lead.pos.y,lead.size);
             }
             Native.GdiFlush();

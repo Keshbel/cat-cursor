@@ -13,10 +13,11 @@ using System.Windows;
 
 static partial class Extras
 {
-    internal const string Current = "v1.4.0-win.4";
+    internal const string Current = "v1.4.0-win.5";
     const string Repo = "Keshbel/cat-cursor";
     const string Archive = "Cat-Cursor-Windows.zip";
-    static int checking;
+    static CancellationTokenSource checking;
+    public static void CancelUpdate() => checking?.Cancel();
 
     static Version VersionOf(string tag)
     {
@@ -25,11 +26,12 @@ static partial class Extras
         return Version.Parse(tag.Substring(1).Replace("-win.", "."));
     }
 
-    static byte[] Download(string url, int limit)
+    static byte[] Download(string url, int limit, CancellationToken token)
     {
         var uri = new Uri(url);
         for (int i = 0; i < 4; i++)
         {
+            token.ThrowIfCancellationRequested();
             if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo != "" ||
                 (uri.Host != "api.github.com" && uri.Host != "github.com" &&
                  uri.Host != "release-assets.githubusercontent.com" && uri.Host != "objects.githubusercontent.com"))
@@ -41,6 +43,8 @@ static partial class Extras
                 request.Accept = "application/octet-stream";
             request.AllowAutoRedirect = false;
             request.Timeout = 20000; request.ReadWriteTimeout = 15000;
+            using var abort = token.Register(request.Abort);
+            token.ThrowIfCancellationRequested();
             using var response = (HttpWebResponse)request.GetResponse();
             if ((int)response.StatusCode >= 300 && (int)response.StatusCode < 400)
             {
@@ -79,21 +83,21 @@ static partial class Extras
                 x.Length > 32 * 1024 * 1024)) throw new InvalidDataException("Unexpected ZIP contents");
     }
 
-    static Dictionary<string,object> Latest()
+    static Dictionary<string,object> Latest(CancellationToken token)
     {
-        byte[] raw = Download("https://api.github.com/repos/" + Repo + "/releases/latest", 512 * 1024);
+        byte[] raw = Download("https://api.github.com/repos/" + Repo + "/releases/latest", 512 * 1024, token);
         var item = Json().DeserializeObject(Encoding.UTF8.GetString(raw)) as Dictionary<string,object>;
         return item;
     }
 
-    static byte[] Fetch(Dictionary<string,object> release)
+    static byte[] Fetch(Dictionary<string,object> release, CancellationToken token)
     {
         string tag = (string)release["tag_name"];
         if (VersionOf(tag) <= VersionOf(Current)) throw new InvalidDataException("Old release");
-        return ReadBundle(release);
+        return ReadBundle(release,token);
     }
 
-    static byte[] ReadBundle(Dictionary<string,object> release)
+    static byte[] ReadBundle(Dictionary<string,object> release, CancellationToken token)
     {
         string api = "https://api.github.com/repos/" + Repo + "/releases/";
         var assets = ((object[])release["assets"]).Cast<Dictionary<string,object>>().ToArray();
@@ -104,10 +108,10 @@ static partial class Extras
             if (id <= 0) throw new InvalidDataException("Asset ID");
             string url = api + "assets/" + id;
             byte[] data;
-            try { data = Download(url,limit); }
+            try { data = Download(url,limit,token); }
             catch (WebException e) when (e.Status == WebExceptionStatus.Timeout)
             {
-                data = Download(url,limit);
+                data = Download(url,limit,token);
             }
             if (data.Length != Convert.ToInt64(asset["size"])) throw new InvalidDataException("Incomplete download");
             return data;
@@ -118,25 +122,32 @@ static partial class Extras
         return zip;
     }
 
-    public static void AutoUpdate(Model model) => Check(null, true);
-    public static void Update(Window owner, Model model) => Check(owner, false);
+    public static void AutoUpdate(Model model) => Check(model, true);
+    public static void Update(Window owner, Model model) => Check(model, false);
 
-    static async void Check(Window owner, bool automatic)
+    internal static bool UpdatesAllowed(Settings s,bool automatic,bool paused) =>
+        !s.offline && (!automatic || s.autoUpdate && s.enabled && !paused);
+
+    static async void Check(Model model, bool automatic)
     {
-        if (Environment.GetEnvironmentVariable("CATCURSOR_DIR") != null) return;
-        if (Interlocked.Exchange(ref checking, 1) != 0)
+        if (!UpdatesAllowed(model.set,automatic,model.Snoozing) || Environment.GetEnvironmentVariable("CATCURSOR_DIR") != null) return;
+        if (checking != null)
         {
             if (!automatic) MessageBox.Show(T("Проверка уже идёт.", "Checking for updates…"), "Cat Cursor");
             return;
         }
+        // Entry, cancellation and completion are serialized by the UI dispatcher.
+        using var source = checking = new CancellationTokenSource();
+        var token = source.Token;
         string output = null;
         try
         {
             var app = Application.Current;
-            var release = await Task.Run(Latest);
+            var release = await Task.Run(() => Latest(token),token);
             string tag = (string)release["tag_name"];
             if (app == null || app.Dispatcher.HasShutdownStarted) return;
             await app.Dispatcher.InvokeAsync(() => {
+                token.ThrowIfCancellationRequested();
                 if (VersionOf(tag) <= VersionOf(Current))
                 {
                     if (!automatic) MessageBox.Show(T("Установлена актуальная версия ", "Up to date · ") + Current, "Cat Cursor");
@@ -152,13 +163,15 @@ static partial class Extras
             });
             if (output == null) return;
             if (!output.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("ZIP");
-            var bytes = await Task.Run(() => Fetch(release));
+            var bytes = await Task.Run(() => Fetch(release,token),token);
+            token.ThrowIfCancellationRequested();
             File.WriteAllBytes(output, bytes);
             MessageBox.Show(T("SHA-256 проверен. Закройте Cat Cursor через трей, распакуйте архив поверх предыдущей версии и запустите Cat Cursor.exe.\n",
                 "SHA-256 verified. Quit Cat Cursor from the tray, extract over the old version and open Cat Cursor.exe.\n") + output, "Cat Cursor");
         }
         catch (Exception e)
         {
+            if (token.IsCancellationRequested) return;
             if (!automatic || output != null)
             {
                 const string link = "https://github.com/" + Repo + "/releases/latest";
@@ -172,7 +185,7 @@ static partial class Extras
                 }
             }
         }
-        finally { Interlocked.Exchange(ref checking, 0); }
+        finally { checking = null; }
     }
 
     static void VerifyUpdates()
