@@ -27,9 +27,20 @@ _Movement trails and click effects rendered by the Windows app. Choose one hero 
 | Pause | Add an EXE to hide the companion whenever a matching process has focus, even with game pause off. |
 | Profiles & files | Switch between Personal, Work, Relax and Games from the tray. Each remembers its own preferences. Share a character as a `.catcursor` file. |
 
+### Observer mode and desktop adventures
+
+Open **Behavior** to enable either mode or combine them.
+
+| Observer mode | Desktop adventures |
+| :---: | :---: |
+| ![An orange cat sits by the taskbar and follows the pointer with its eyes](docs/windows-observer.gif) | ![A bear climbs the right edge of a window, sits on the title bar and returns to the taskbar](docs/windows-adventures.gif) |
+| The cat stays by the taskbar as you move the pointer. | When you pause, the bear climbs the active window. Leave room above it and to its right. |
+
+_The Windows app renders the pets on a simulated desktop. The climb plays at twice its normal speed._
+
 ### When the mouse rests
 
-Enable **Behavior → Desktop adventures**. The companion can wander, peek around the screen edge, climb suitable windows and nap by the taskbar. Each species has its own routine. The bear reaches for honey and the fox chases its tail.
+Each species has its own routine. The bear reaches for honey and the fox chases its tail. On longer breaks, your companion may nap by the taskbar.
 
 ![Three animation frames for the cat, bear, fox, bunny and dog](docs/windows-idle.png)
 
