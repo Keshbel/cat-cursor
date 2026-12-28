@@ -18,6 +18,18 @@ _Movement trails and click effects rendered by the Windows app. Choose one hero 
 
 ![Cursor settings](docs/windows-cursor-en.png)
 
+## When does the pet hide?
+
+**The `main` branch contains win.10.** The downloads above are for win.8. To try the new pause rules, [build from source](#build-from-source).
+
+| Active window | What happens in win.10 |
+| --- | --- |
+| Maximized Codex, browser or editor | The pet stays with you unless another pause rule applies. A video playing in a regular browser tab does not trigger a pause. |
+| Fullscreen video or browser in fullscreen mode | The pet hides. Exit fullscreen to bring it back. |
+| Maximized video player such as VLC or mpv | The pet hides even when playback is paused. Cat Cursor checks the app name and window size, without inspecting playback. |
+
+These rules work even when game detection is off. While hidden, the pet stops animating and its sounds and effects pause.
+
 ## New in 1.4.0-win.8
 
 - **Stay close while working.** With the arrow visible, enable **Fade and mute while working**. Typing, dragging, rapid clicks and scrolling make the pet quieter and less visible. Leave **Keep clear of pointer** and **Reading mode** off for close tracking and accurate paw taps.
@@ -98,9 +110,9 @@ Enable **Offline mode** in Tools to disable update requests. Under **Profiles & 
 
 ## Verification
 
-The win.8 Release build passed 131 logic checks, 41 pause and resume checks and 41 companion checks. Separate runs covered all six heroes and the offline installer. The tracking sheet uses simulated pointer movements.
+The win.10 Release build passed 131 logic checks, 51 pause and resume checks and 41 companion checks. Separate runs covered all six heroes and the offline installer. The tracking sheet uses simulated pointer movements.
 
-Game detection uses foreground-window information. Tests used controlled windows and simulated game identities. Some windowed games may be missed, and a fullscreen app may trigger a pause. Windows particle glows can differ from the macOS rendering.
+Tests used controlled windows and simulated app identities. Game detection can miss some windowed games. Windows particle glows can differ from the macOS rendering.
 
 ## Build from source
 
