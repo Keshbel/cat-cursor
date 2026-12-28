@@ -55,13 +55,17 @@ static class GameModeTest
         var half = work; half.r = -960;
         Check("snapped half stays visible",!GameMode.Fills(half,work));
         using var zoom = new Form { WindowState = FormWindowState.Maximized };
-        Check("maximized editor",GameMode.CoversMonitor(zoom.Handle));
+        var editorWindow = zoom.Handle;
+        var codex = new GameMode(() => editorWindow, () => false, (h,p) => "Codex.exe");
+        Check("maximized Codex stays visible", !codex.Active());
+        Check("maximized player hides",GameMode.CoversMonitor(editorWindow,"VLC.exe"));
         var browser = new GameMode(() => borderless, () => false, (h,p) => "browser.exe");
         Check("browser fullscreen", browser.Active());
         Check("fullscreen independent of game pause", browser.Active(false,Array.Empty<string>()));
         full.Bounds = Screen.PrimaryScreen.WorkingArea;
         Thread.Sleep(210);
-        Check("browser fills work area", browser.Active(false,Array.Empty<string>()));
+        Check("browser work area is not fullscreen", browser.Active(false,Array.Empty<string>()) ==
+            (Screen.PrimaryScreen.WorkingArea == Screen.PrimaryScreen.Bounds));
         full.Bounds = new System.Drawing.Rectangle(20,20,400,300);
         Thread.Sleep(210);
         Check("same browser restored", !browser.Active(false,Array.Empty<string>()));

@@ -16,7 +16,8 @@ sealed class GameMode
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
 
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Native.RECT rect);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out Native.RECT rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Native.POINT point);
 
     readonly HashSet<string> registered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly Func<IntPtr> foreground;
@@ -95,13 +96,28 @@ sealed class GameMode
         area.r > area.l && area.b > area.t && r.l <= area.l + 1 && r.t <= area.t + 1 &&
         r.r >= area.r - 1 && r.b >= area.b - 1;
 
-    internal static bool CoversMonitor(IntPtr hwnd)
+    static bool VideoPlayer(string file)
+    {
+        switch (file.ToLowerInvariant())
+        {
+            case "vlc.exe": case "mpv.exe": case "mpvnet.exe": case "wmplayer.exe":
+            case "mpc-hc.exe": case "mpc-hc64.exe": case "mpc-be.exe": case "mpc-be64.exe":
+            case "potplayermini.exe": case "potplayermini64.exe": case "videoui.exe": return true;
+            default: return false;
+        }
+    }
+
+    internal static bool CoversMonitor(IntPtr hwnd, string file = "")
     {
         var info = new Native.MONITORINFO { size = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
-        if (IsZoomed(hwnd)) return true;
-        if (!Native.GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref info)) return false;
-        // A borderless app may fill the work area without setting WS_MAXIMIZE.
-        return GetWindowRect(hwnd, out var r) && (Fills(r,info.all) || Fills(r,info.work));
+        // Maximized work windows can extend past the monitor because of invisible resize borders.
+        if (IsZoomed(hwnd)) return VideoPlayer(file);
+        var origin = new Native.POINT();
+        if (!Native.GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref info) ||
+            !GetClientRect(hwnd, out var r) || !ClientToScreen(hwnd, ref origin)) return false;
+        r.l += origin.x; r.r += origin.x;
+        r.t += origin.y; r.b += origin.y;
+        return Fills(r,info.all) || VideoPlayer(file) && Fills(r,info.work);
     }
 
     string currentFile;
@@ -131,6 +147,6 @@ sealed class GameMode
         lastRules = rules; lastAuto = auto;
         bool listed = Array.Exists(rules,x=>string.Equals(x,currentFile,StringComparison.OrdinalIgnoreCase));
         return cached = !IsIconic(hwnd) && (listed || !shell &&
-            (CoversMonitor(hwnd) || auto && !excluded && (game || exclusive())));
+            (CoversMonitor(hwnd,currentFile) || auto && !excluded && (game || exclusive())));
     }
 }

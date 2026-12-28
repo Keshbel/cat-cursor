@@ -13,7 +13,7 @@ using System.Windows;
 
 static partial class Extras
 {
-    internal const string Current = "v1.4.0-win.9";
+    internal const string Current = "v1.4.0-win.10";
     const string Repo = "Keshbel/cat-cursor";
     const string Archive = "Cat-Cursor-Windows.zip";
     static CancellationTokenSource checking;
