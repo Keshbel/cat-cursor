@@ -92,8 +92,8 @@ sealed class Overlay
     void Loop()
     {
         var games = new GameMode();
-        Func<bool> detect = () => model.Snoozing || (gameActive != null ? model.set.autoGame && gameActive()
-            : (model.set.autoGame || model.set.exclusions.Length>0) && games.Active(model.set.autoGame,model.set.exclusions));
+        Func<bool> detect = () => model.Snoozing ||
+            (gameActive?.Invoke() ?? games.Active(model.set.autoGame,model.set.exclusions));
         bool precise = Native.timeBeginPeriod(1) == 0;
         try { RunOverlay(detect, ref precise); }
         finally

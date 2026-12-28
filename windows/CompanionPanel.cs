@@ -157,6 +157,7 @@ sealed partial class Studio
         if(mixer==5)
         {
             Toggle(L("cursor.game"),()=>c.autoGame,v=>c.autoGame=v);
+            Note(T("В полноэкранных и развёрнутых окнах питомец всегда скрывается.","Your pet always hides in fullscreen and maximized windows."));
             Head(T("Быстрая пауза","Quick pause")+(string.IsNullOrEmpty(c.pauseKey) ? "" : " · "+c.pauseKey));
             int[] times={5,15,30};
             Choices(times.Select(n=>n+T(" мин"," min")).ToArray(),Array.IndexOf(times,c.pauseMinutes),i=>c.pauseMinutes=times[i]);

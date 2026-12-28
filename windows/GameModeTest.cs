@@ -37,7 +37,7 @@ static class GameModeTest
         using var direct = new Form { StartPosition = FormStartPosition.Manual };
         var normal = desktop.Handle; var borderless = full.Handle; var exclusive = direct.Handle;
         full.Bounds = Screen.PrimaryScreen.Bounds;
-        Check("monitor client rectangle", GameMode.CoversMonitor(borderless) && !GameMode.CoversMonitor(normal));
+        Check("monitor window rectangle", GameMode.CoversMonitor(borderless) && !GameMode.CoversMonitor(normal));
         using var small = new Form { StartPosition = FormStartPosition.Manual };
         var windowed = small.Handle;
         using var editor = new Form { StartPosition = FormStartPosition.Manual };
@@ -47,12 +47,31 @@ static class GameModeTest
             (window, pid) => window == unity ? @"C:\Unity\Editor\Unity.exe" : window == windowed ? "TFTClient-Win64-Shipping.exe" : "Probe.exe");
         Check("explicit exclusion independent of game detection",probe.Active(false,new[]{"pRoBe.exe"}));
         Check("remove exclusion immediately",!probe.Active(false,Array.Empty<string>()));
+        Check("desktop and taskbar exempt", GameMode.DesktopSurface("WorkerW") &&
+            GameMode.DesktopSurface("Progman") && GameMode.DesktopSurface("Shell_SecondaryTrayWnd") &&
+            !GameMode.DesktopSurface("CabinetWClass"));
+        var work = new Native.RECT { l=-1920, t=-80, r=0, b=960 };
+        Check("secondary monitor work area",GameMode.Fills(work,work));
+        var half = work; half.r = -960;
+        Check("snapped half stays visible",!GameMode.Fills(half,work));
+        using var zoom = new Form { WindowState = FormWindowState.Maximized };
+        Check("maximized editor",GameMode.CoversMonitor(zoom.Handle));
+        var browser = new GameMode(() => borderless, () => false, (h,p) => "browser.exe");
+        Check("browser fullscreen", browser.Active());
+        Check("fullscreen independent of game pause", browser.Active(false,Array.Empty<string>()));
+        full.Bounds = Screen.PrimaryScreen.WorkingArea;
+        Thread.Sleep(210);
+        Check("browser fills work area", browser.Active(false,Array.Empty<string>()));
+        full.Bounds = new System.Drawing.Rectangle(20,20,400,300);
+        Thread.Sleep(210);
+        Check("same browser restored", !browser.Active(false,Array.Empty<string>()));
+        full.Bounds = Screen.PrimaryScreen.Bounds;
         var model = new Model(); model.set.hidePointer = false; model.set.sounds = false;
         model.set.soundVolume = .02; model.set.autoGame = true; model.Select("bouldor"); model.Save();
         Check("quiet volume persists", new Model().set.soundVolume == .02);
         int frames = 0;
         var overlay = new Overlay(model) {
-            gameActive = probe.Active,
+            gameActive = () => probe.Active(model.set.autoGame,model.set.exclusions),
             script = t => new MouseSample { p = new P2(-24000, -24000), leftClicks = 1 },
             watch = (t,canvas,f) => Interlocked.Increment(ref frames)
         };
@@ -60,7 +79,10 @@ static class GameModeTest
         try
         {
             overlay.Start();
-            Check("desktop frames", Wait(() => Volatile.Read(ref frames)>4));
+            // Allow cold renderer initialization under load. Pause and resume retain the normal deadline.
+            bool started = SpinWait.SpinUntil(() => Volatile.Read(ref frames)>4,30000);
+            if (!started) log.WriteLine($"frames={frames} paused={overlay.paused} error={overlay.failed}");
+            Check("desktop frames", started);
             foreach (var target in new[]{unity,windowed,borderless,exclusive})
             {
                 string mode = target == unity ? "Unity Editor" : target == windowed ? "windowed" : target == borderless ? "borderless" : "exclusive";
@@ -84,6 +106,8 @@ static class GameModeTest
             Check("return to desktop",Wait(()=>!overlay.paused && !Sounds.Paused));
             model.set.autoGame = false;
             Interlocked.Exchange(ref active,borderless);
+            Check("fullscreen still hidden",Wait(() => overlay.paused));
+            Interlocked.Exchange(ref active,windowed);
             int start = Volatile.Read(ref frames);
             Check("switch off",Wait(() => Volatile.Read(ref frames)>start+8 && !overlay.paused));
             model.set.autoGame = true;

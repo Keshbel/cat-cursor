@@ -12,10 +12,11 @@ sealed class GameMode
     static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int length);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
-    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out Native.RECT rect);
-    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Native.POINT point);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Native.RECT rect);
 
     readonly HashSet<string> registered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly Func<IntPtr> foreground;
@@ -23,7 +24,7 @@ sealed class GameMode
     readonly Func<IntPtr, uint, string> image;
     IntPtr last;
     uint lastPid;
-    bool cached, game, excluded;
+    bool cached, game, excluded, shell;
     int checkedAt;
 
     public GameMode(Func<IntPtr> foreground = null, Func<bool> exclusive = null, Func<IntPtr, uint, string> image = null)
@@ -74,7 +75,7 @@ sealed class GameMode
             case "cs2.exe": case "dota2.exe": case "robloxplayerbeta.exe": case "osu!.exe":
             case "minecraft.windows.exe": case "unity.exe": return true;
         }
-        if (window == "Progman" || window == "WorkerW" || window == "Shell_TrayWnd" ||
+        if (DesktopSurface(window) ||
             path.Contains(@"\wallpaper_engine\") || path.Contains(@"\steamworks shared\") ||
             file.Contains("crashreport") || file.EndsWith("launcher.exe")) return false;
         if (window == "UnityWndClass" || window == "UnrealWindow" || window == "Valve001" ||
@@ -87,14 +88,20 @@ sealed class GameMode
         return null;
     }
 
+    internal static bool DesktopSurface(string cls) =>
+        cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd";
+
+    internal static bool Fills(Native.RECT r, Native.RECT area) =>
+        area.r > area.l && area.b > area.t && r.l <= area.l + 1 && r.t <= area.t + 1 &&
+        r.r >= area.r - 1 && r.b >= area.b - 1;
+
     internal static bool CoversMonitor(IntPtr hwnd)
     {
         var info = new Native.MONITORINFO { size = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
-        var origin = new Native.POINT();
-        if (!Native.GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref info) ||
-            !GetClientRect(hwnd, out var r) || !ClientToScreen(hwnd, ref origin)) return false;
-        return origin.x <= info.all.l && origin.y <= info.all.t &&
-               origin.x + r.r >= info.all.r && origin.y + r.b >= info.all.b;
+        if (IsZoomed(hwnd)) return true;
+        if (!Native.GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref info)) return false;
+        // A borderless app may fill the work area without setting WS_MAXIMIZE.
+        return GetWindowRect(hwnd, out var r) && (Fills(r,info.all) || Fills(r,info.work));
     }
 
     string currentFile;
@@ -112,6 +119,7 @@ sealed class GameMode
             last = hwnd; lastPid = pid;
             var cls = new StringBuilder(256);
             GetClassName(hwnd, cls, cls.Capacity);
+            shell = DesktopSurface(cls.ToString());
             string path = image(hwnd,pid);
             currentFile = Path.GetFileName(path);
             Model.RememberApp(currentFile,cls.ToString(),pid);
@@ -122,6 +130,7 @@ sealed class GameMode
         checkedAt = now;
         lastRules = rules; lastAuto = auto;
         bool listed = Array.Exists(rules,x=>string.Equals(x,currentFile,StringComparison.OrdinalIgnoreCase));
-        return cached = !IsIconic(hwnd) && (listed || auto && !excluded && (game || exclusive() || CoversMonitor(hwnd)));
+        return cached = !IsIconic(hwnd) && (listed || !shell &&
+            (CoversMonitor(hwnd) || auto && !excluded && (game || exclusive())));
     }
 }
