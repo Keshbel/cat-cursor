@@ -4,7 +4,7 @@
 
 Питомец бежит за указателем и касается лапой места клика. Когда нужно сосредоточиться, он может наблюдать за мышью с панели задач или совсем скрыться.
 
-**[Установщик для Windows 10/11](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.8/Cat-Cursor-Setup.exe)** · [Переносимая версия ZIP](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.8/Cat-Cursor-Windows.zip) · [Описание релиза](https://github.com/Keshbel/cat-cursor/releases/tag/v1.4.0-win.8)
+**[Установщик для Windows 10/11](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.10/Cat-Cursor-Setup.exe)** · [Переносимая версия ZIP](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.10/Cat-Cursor-Windows.zip) · [Описание релиза](https://github.com/Keshbel/cat-cursor/releases/tag/v1.4.0-win.10)
 
 ![Шесть супергероев в Windows показывают молнии, огонь, лёд, ударные волны, тени и звёздную пыль](docs/windows-heroes-ru.gif)
 
@@ -20,7 +20,7 @@ _Так выглядят следы при движении и эффекты п
 
 ## Когда питомец скрывается?
 
-**В ветке `main` доступен код win.10.** По ссылкам выше скачивается win.8. Чтобы попробовать новые правила паузы, [соберите приложение из исходников](#сборка-из-исходников).
+**Новое в win.10.** Разверните окно Codex или браузера, и питомец останется рядом. При переходе к полноэкранному видео он скроется.
 
 | Активное окно | Что происходит в win.10 |
 | --- | --- |

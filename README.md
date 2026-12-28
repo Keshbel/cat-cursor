@@ -4,7 +4,7 @@
 
 A little companion follows the pointer and taps where you click. When you need to concentrate, it can watch from the taskbar or hide completely.
 
-**[Windows 10/11 installer](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.8/Cat-Cursor-Setup.exe)** · [Portable ZIP](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.8/Cat-Cursor-Windows.zip) · [Release notes](https://github.com/Keshbel/cat-cursor/releases/tag/v1.4.0-win.8)
+**[Windows 10/11 installer](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.10/Cat-Cursor-Setup.exe)** · [Portable ZIP](https://github.com/Keshbel/cat-cursor/releases/download/v1.4.0-win.10/Cat-Cursor-Windows.zip) · [Release notes](https://github.com/Keshbel/cat-cursor/releases/tag/v1.4.0-win.10)
 
 ![Six Windows heroes showing lightning, fire, ice, earthquakes, shadows and stardust](docs/windows-heroes.gif)
 
@@ -20,7 +20,7 @@ _Movement trails and click effects rendered by the Windows app. Choose one hero 
 
 ## When does the pet hide?
 
-**The `main` branch contains win.10.** The downloads above are for win.8. To try the new pause rules, [build from source](#build-from-source).
+**New in win.10.** Your pet stays with you when you maximize Codex or your browser and hides when you switch to fullscreen video.
 
 | Active window | What happens in win.10 |
 | --- | --- |
